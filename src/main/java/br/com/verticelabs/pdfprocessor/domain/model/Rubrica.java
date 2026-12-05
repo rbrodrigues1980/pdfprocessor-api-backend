@@ -26,4 +26,11 @@ public class Rubrica {
 
     @Builder.Default
     private Boolean ativo = true;
+
+    /**
+     * Quando true, o processamento só aceita lançamentos cujo código e descrição
+     * extraídos do PDF batam com os valores cadastrados nesta rubrica.
+     */
+    @Builder.Default
+    private Boolean exigirCodigoEDescricao = false;
 }

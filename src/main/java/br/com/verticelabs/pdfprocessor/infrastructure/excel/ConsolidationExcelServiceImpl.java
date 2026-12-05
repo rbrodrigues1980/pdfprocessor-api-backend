@@ -156,15 +156,17 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                                             InformeRendimentosData informeAno =
                                                     informes != null ? informes.get(ano) : null;
                                             if (irpfAno != null) {
+                                                IrpfDeclaracaoData entregue =
+                                                        AjusteSimulacaoIrpf.paraDeclaracaoEntregue(irpfAno);
                                                 if ("SIMPLIFICADO".equalsIgnoreCase(irpfAno.getTipoTributacao())) {
                                                     currentRow = addBlocoConformeDeclaracaoSimplificada(
-                                                            sheet, person, irpfAno, currentRow,
+                                                            sheet, person, entregue, currentRow,
                                                             simTitleStyle, simBannerSubtitleStyle, simLabelStyle,
                                                             simValueStyle, simSubLabelStyle, simTotalStyle,
                                                             simTotalLabelStyle, simAliquotaStyle);
                                                 } else {
                                                     currentRow = addBlocoConformeDeclaracaoCompleta(
-                                                            sheet, person, irpfAno, currentRow,
+                                                            sheet, person, entregue, currentRow,
                                                             simTitleStyle, simBannerSubtitleStyle, simLabelStyle,
                                                             simValueStyle, simSubLabelStyle, simTotalStyle,
                                                             simTotalLabelStyle, simAliquotaStyle);

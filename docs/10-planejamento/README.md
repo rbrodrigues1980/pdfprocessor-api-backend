@@ -16,6 +16,7 @@
 | [006 - PLANO_APP_PYTHON_IRPF_DESKTOP.md](./006%20-%20PLANO_APP_PYTHON_IRPF_DESKTOP.md) | Plano de app desktop Python para IRPF. |
 | [007 - PLANO_PROCESSING_LOG_AUDITORIA.md](./007%20-%20PLANO_PROCESSING_LOG_AUDITORIA.md) | Plano de processing log / auditoria. |
 | [008 - PLANOS_EXECUTADOS_PDFPROCESSOR.md](./008%20-%20PLANOS_EXECUTADOS_PDFPROCESSOR.md) | **Catálogo** dos planos Cursor executados no pdfprocessor (inclui onda SABESP/SABESPREV ago/2026) + convenção de documentação e links operacionais. |
+| [009 - VIABILIDADE_UNIFICACAO_LLT_PDFPROCESSOR.md](./009%20-%20VIABILIDADE_UNIFICACAO_LLT_PDFPROCESSOR.md) | **Levantamento** de viabilidade para unificar o LLT (LegalTech) no PDF Processor: comparativo A vs B (qual direção é menos onerosa), organogramas, storage Drive vs GridFS, integrações e cronograma documental — sem implementação. |
 
 ---
 

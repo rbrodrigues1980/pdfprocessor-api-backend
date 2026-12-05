@@ -5,6 +5,7 @@ import br.com.verticelabs.pdfprocessor.domain.exceptions.RubricaDuplicadaExcepti
 import br.com.verticelabs.pdfprocessor.domain.exceptions.RubricaNotFoundException;
 import br.com.verticelabs.pdfprocessor.domain.model.Rubrica;
 import br.com.verticelabs.pdfprocessor.interfaces.rubricas.dto.CreateRubricaRequest;
+import br.com.verticelabs.pdfprocessor.interfaces.rubricas.dto.ExigirCodigoDescricaoRequest;
 import br.com.verticelabs.pdfprocessor.interfaces.rubricas.dto.UpdateRubricaRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -85,6 +86,18 @@ public class RubricaController {
     public Mono<ResponseEntity<Object>> ativar(@PathVariable String codigo) {
         return rubricaUseCase.ativar(codigo)
                 .then(Mono.just(ResponseEntity.ok().<Object>build()))
+                .onErrorResume(RubricaNotFoundException.class, e ->
+                        Mono.just(ResponseEntity.status(HttpStatus.NOT_FOUND)
+                                .body((Object) new ErrorResponse(HttpStatus.NOT_FOUND.value(), e.getMessage())))
+                );
+    }
+
+    @PatchMapping("/{codigo}/exigir-codigo-descricao")
+    public Mono<ResponseEntity<Object>> definirExigirCodigoEDescricao(
+            @PathVariable String codigo,
+            @Valid @RequestBody ExigirCodigoDescricaoRequest request) {
+        return rubricaUseCase.definirExigirCodigoEDescricao(codigo, request.getExigirCodigoEDescricao())
+                .<ResponseEntity<Object>>map(rubrica -> ResponseEntity.ok((Object) rubrica))
                 .onErrorResume(RubricaNotFoundException.class, e ->
                         Mono.just(ResponseEntity.status(HttpStatus.NOT_FOUND)
                                 .body((Object) new ErrorResponse(HttpStatus.NOT_FOUND.value(), e.getMessage())))

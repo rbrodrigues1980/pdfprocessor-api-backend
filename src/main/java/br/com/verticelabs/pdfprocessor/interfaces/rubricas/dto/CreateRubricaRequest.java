@@ -12,5 +12,7 @@ public class CreateRubricaRequest {
     private String descricao;
 
     private String categoria;
+
+    private Boolean exigirCodigoEDescricao;
 }
 

@@ -18,7 +18,7 @@
 | 06 | [Guia Frontend](./06-guia-frontend/) | Documentação de integração para desenvolvedores frontend | 14 docs |
 | 07 | [Imposto de Renda](./07-imposto-renda/) | IRPF, Taxa SELIC, extração iText8, rubricas IR, motor | 5 docs |
 | 08 | [Inteligência Artificial](./08-inteligencia-artificial/) | Integração Gemini AI 2.5, configuração e plano de upgrade | 2 docs |
-| 09 | [Deploy](./09-deploy/) | Deploy no Google Cloud Run | 1 doc |
+| 09 | [Deploy](./09-deploy/) | Deploy no Google Cloud Run e migração para a Origium | 2 docs |
 | 10 | [Planejamento](./10-planejamento/) | Backlog, sprints, catálogo de planos executados | 8 docs |
 | 11 | [Troubleshooting](./11-troubleshooting/) | Correções, problemas conhecidos, decisões técnicas | 3 docs |
 
@@ -43,7 +43,8 @@
 
 ### Preciso fazer deploy
 1. Siga o [Guia de Deploy no Cloud Run](./09-deploy/001%20-%20DEPLOY_GOOGLE_CLOUD_RUN.md)
-2. Configure o [Banco de Homologação](./03-banco-de-dados/003%20-%20BANCO_DADOS_HML.md) se necessário
+2. Para mover a produção da conta pessoal para o projeto `origium-consultoria`, siga a [Migração GCP para a Origium](./09-deploy/002%20-%20MIGRACAO_GCP_ORIGIUM.md)
+3. Configure o [Banco de Homologação](./03-banco-de-dados/003%20-%20BANCO_DADOS_HML.md) se necessário
 
 ### Preciso entender a IA
 1. Veja a [Integração Gemini AI](./08-inteligencia-artificial/001%20-%20API_GEMINI_AI.md) para setup técnico
@@ -79,7 +80,7 @@ docs/
 ├── 06-guia-frontend/                      # Integração frontend (11 guias)
 ├── 07-imposto-renda/                      # IRPF, SELIC, rubricas IR
 ├── 08-inteligencia-artificial/            # Gemini AI 2.5
-├── 09-deploy/                             # Google Cloud Run
+├── 09-deploy/                             # Google Cloud Run e migração Origium
 ├── 10-planejamento/                       # Backlog, sprints, roadmap
 └── 11-troubleshooting/                    # Correções e problemas
 ```

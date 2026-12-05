@@ -156,32 +156,48 @@ public class IrpfDeclaracaoData {
     /**
      * Substitui {@link #rendimentosTributaveisTitularPJ} só na simulação com aproveitamento.
      * {@code null} = usar o valor extraído da declaração.
+     * Preferir {@link #ajustesManuais}.
      */
+    @Deprecated
     private BigDecimal ajusteSimulacaoRendimentosPjTitular;
 
     /**
      * Soma no imposto pago só da simulação com aproveitamento.
      * {@code null} = não somar.
+     * Preferir {@link #ajustesManuais}.
      */
+    @Deprecated
     private BigDecimal ajusteSimulacaoImpostoDepositoJudicialCivel;
 
     /**
      * Substitui a prev. oficial até o limite do patrocinador só na simulação.
      * {@code null} = usar o valor extraído.
+     * Preferir {@link #ajustesManuais}.
      */
+    @Deprecated
     private BigDecimal ajusteSimulacaoPrevOficialPublica;
 
     /**
      * Substitui a prev. oficial de rendimentos acumulados só na simulação.
      * {@code null} = a simulação mantém 0,00 nessa linha.
+     * Preferir {@link #ajustesManuais}.
      */
+    @Deprecated
     private BigDecimal ajusteSimulacaoPrevOficialRra;
 
     /**
      * Substitui a prev. complementar/Fapi só na simulação, no valor informado.
      * {@code null} = usar a planilha de contracheques, limitada a 12%.
+     * Preferir {@link #ajustesManuais}.
      */
+    @Deprecated
     private BigDecimal ajusteSimulacaoPrevComplementar;
+
+    /**
+     * Overrides manuais por destino (declaração entregue ou simulação).
+     * Quando o campo está presente, o valor substitui o original extraído.
+     */
+    private List<AjusteManualIrpf> ajustesManuais;
     private BigDecimal rendimentosTributaveisDependentesPJ;
     private BigDecimal rendimentosTributaveisTitularPF;
     private BigDecimal rendimentosTributaveisDependentesPF;
