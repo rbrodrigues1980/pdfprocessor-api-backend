@@ -1,13 +1,15 @@
 package br.com.verticelabs.pdfprocessor.application.incometax;
 
+import br.com.verticelabs.pdfprocessor.domain.model.CampoAjusteIrpf;
+import br.com.verticelabs.pdfprocessor.domain.model.DestinoAjusteIrpf;
 import br.com.verticelabs.pdfprocessor.domain.model.IrpfDeclaracaoData;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * Ajustes manuais que valem só na simulação com aproveitamento das contribuições extras.
- * Não altera o objeto da declaração entregue.
+ * Ajustes manuais da simulação com aproveitamento das contribuições extras.
+ * Mantém compatibilidade com campos legados e delega ao {@link AjusteManualIrpfResolver}.
  */
 public final class AjusteSimulacaoIrpf {
 
@@ -20,19 +22,49 @@ public final class AjusteSimulacaoIrpf {
     }
 
     /**
-     * Cópia para o motor e para o bloco 2. Sem ajuste de rendimentos, devolve a própria declaração.
+     * Cópia para o motor e para o bloco 2, com overrides de {@link DestinoAjusteIrpf#SIMULACAO}.
+     * Sem overrides, devolve a própria declaração.
      */
     public static IrpfDeclaracaoData paraSimulacao(IrpfDeclaracaoData data) {
-        if (data == null || data.getAjusteSimulacaoRendimentosPjTitular() == null) {
+        if (data == null) {
+            return null;
+        }
+        AjusteManualIrpfResolver.migrarLegado(data);
+        if (AjusteManualIrpfResolver.mapa(data, DestinoAjusteIrpf.SIMULACAO).isEmpty()
+                && data.getAjusteSimulacaoRendimentosPjTitular() == null
+                && data.getAjusteSimulacaoPrevOficialPublica() == null
+                && data.getAjusteSimulacaoPrevOficialRra() == null
+                && data.getAjusteSimulacaoPrevComplementar() == null
+                && data.getAjusteSimulacaoImpostoDepositoJudicialCivel() == null) {
             return data;
         }
-        BigDecimal manual = data.getAjusteSimulacaoRendimentosPjTitular();
-        BigDecimal pjDeclarado = nvl(data.getRendimentosTributaveisTitularPJ());
-        BigDecimal total = nvl(data.getRendimentosTributaveisTotal()).subtract(pjDeclarado).add(manual);
-        return data.toBuilder()
-                .rendimentosTributaveisTitularPJ(manual)
-                .rendimentosTributaveisTotal(total.setScale(2, RM))
-                .build();
+        // Compat: só legado de PJ → mesma fórmula histórica (total − PJ + manual)
+        if (data.getAjusteSimulacaoRendimentosPjTitular() != null
+                && AjusteManualIrpfResolver.mapa(data, DestinoAjusteIrpf.SIMULACAO).size() == 1
+                && AjusteManualIrpfResolver.override(data, DestinoAjusteIrpf.SIMULACAO,
+                        CampoAjusteIrpf.RENDIMENTOS_PJ_TITULAR) != null
+                && data.getAjusteSimulacaoPrevOficialPublica() == null
+                && data.getAjusteSimulacaoPrevOficialRra() == null
+                && data.getAjusteSimulacaoPrevComplementar() == null
+                && data.getAjusteSimulacaoImpostoDepositoJudicialCivel() == null) {
+            BigDecimal manual = data.getAjusteSimulacaoRendimentosPjTitular();
+            BigDecimal pjDeclarado = nvl(data.getRendimentosTributaveisTitularPJ());
+            BigDecimal total = nvl(data.getRendimentosTributaveisTotal()).subtract(pjDeclarado).add(manual);
+            return data.toBuilder()
+                    .rendimentosTributaveisTitularPJ(manual)
+                    .rendimentosTributaveisTotal(total.setScale(2, RM))
+                    .build();
+        }
+        return AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.SIMULACAO);
+    }
+
+    /** Visão da declaração entregue com overrides de {@link DestinoAjusteIrpf#DECLARACAO_ENTREGUE}. */
+    public static IrpfDeclaracaoData paraDeclaracaoEntregue(IrpfDeclaracaoData data) {
+        if (data == null) {
+            return null;
+        }
+        AjusteManualIrpfResolver.migrarLegado(data);
+        return AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.DECLARACAO_ENTREGUE);
     }
 
     /** {@code null} quando o lançamento não foi informado. */
@@ -40,7 +72,9 @@ public final class AjusteSimulacaoIrpf {
         if (data == null) {
             return null;
         }
-        return data.getAjusteSimulacaoImpostoDepositoJudicialCivel();
+        AjusteManualIrpfResolver.migrarLegado(data);
+        return AjusteManualIrpfResolver.override(
+                data, DestinoAjusteIrpf.SIMULACAO, CampoAjusteIrpf.IMPOSTO_DEPOSITO_JUDICIAL_CIVEL);
     }
 
     public static BigDecimal somarImpostoDepositoJudicialCivel(BigDecimal totalPago, IrpfDeclaracaoData data) {
@@ -53,14 +87,7 @@ public final class AjusteSimulacaoIrpf {
 
     /** Mantém os lançamentos manuais quando a extração substitui o {@code irpfData}. */
     public static void preservar(IrpfDeclaracaoData anterior, IrpfDeclaracaoData novo) {
-        if (anterior == null || novo == null) {
-            return;
-        }
-        novo.setAjusteSimulacaoRendimentosPjTitular(anterior.getAjusteSimulacaoRendimentosPjTitular());
-        novo.setAjusteSimulacaoImpostoDepositoJudicialCivel(anterior.getAjusteSimulacaoImpostoDepositoJudicialCivel());
-        novo.setAjusteSimulacaoPrevOficialPublica(anterior.getAjusteSimulacaoPrevOficialPublica());
-        novo.setAjusteSimulacaoPrevOficialRra(anterior.getAjusteSimulacaoPrevOficialRra());
-        novo.setAjusteSimulacaoPrevComplementar(anterior.getAjusteSimulacaoPrevComplementar());
+        AjusteManualIrpfResolver.preservar(anterior, novo);
     }
 
     private static BigDecimal nvl(BigDecimal valor) {

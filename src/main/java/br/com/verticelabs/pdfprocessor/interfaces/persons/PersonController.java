@@ -15,6 +15,9 @@ import br.com.verticelabs.pdfprocessor.interfaces.documents.dto.BulkUploadRespon
 import br.com.verticelabs.pdfprocessor.interfaces.entries.EntryMapper;
 import br.com.verticelabs.pdfprocessor.interfaces.entries.dto.PersonEntriesResponse;
 import br.com.verticelabs.pdfprocessor.domain.model.PersonStatus;
+import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfPreviewRequest;
+import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfResponse;
+import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfSaveRequest;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteSimulacaoIrpfRequest;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteSimulacaoIrpfResponse;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.CreatePersonRequest;
@@ -68,6 +71,7 @@ public class PersonController {
         private final IncomeTaxUploadUseCase incomeTaxUploadUseCase;
         private final CpfValidationService cpfValidationService;
         private final AjusteSimulacaoIrpfUseCase ajusteSimulacaoIrpfUseCase;
+        private final AjusteIrpfUseCase ajusteIrpfUseCase;
 
         /**
          * POST /api/v1/persons
@@ -84,18 +88,48 @@ public class PersonController {
         }
 
         /**
-         * GET /api/v1/persons/{id}/ajustes-simulacao-irpf
-         * Lista declarações e lançamentos manuais da simulação com aproveitamento.
+         * GET /api/v1/persons/{id}/ajustes-irpf
+         * Formulário completo de ajustes IRPF (originais + overrides por destino).
          */
+        @GetMapping("/{id}/ajustes-irpf")
+        public Mono<ResponseEntity<AjusteIrpfResponse>> carregarAjustesIrpf(
+                        @PathVariable String id,
+                        @RequestParam(required = false) String anoCalendario,
+                        @RequestParam(required = false, defaultValue = "SIMULACAO") String destino) {
+                return ajusteIrpfUseCase.carregar(id, anoCalendario, destino).map(ResponseEntity::ok);
+        }
+
+        /**
+         * PUT /api/v1/persons/{id}/ajustes-irpf
+         * Salva lote de overrides do formulário completo.
+         */
+        @PutMapping("/{id}/ajustes-irpf")
+        public Mono<ResponseEntity<AjusteIrpfResponse>> salvarAjustesIrpf(
+                        @PathVariable String id,
+                        @RequestBody AjusteIrpfSaveRequest request) {
+                return ajusteIrpfUseCase.salvar(id, request).map(ResponseEntity::ok);
+        }
+
+        /**
+         * POST /api/v1/persons/{id}/ajustes-irpf/preview
+         * Preview ao vivo com tabela IRPF do ano (sem persistir).
+         */
+        @PostMapping("/{id}/ajustes-irpf/preview")
+        public Mono<ResponseEntity<AjusteIrpfResponse>> previewAjustesIrpf(
+                        @PathVariable String id,
+                        @RequestBody AjusteIrpfPreviewRequest request) {
+                return ajusteIrpfUseCase.preview(id, request).map(ResponseEntity::ok);
+        }
+
+        /** @deprecated preferir {@code /ajustes-irpf} */
+        @Deprecated
         @GetMapping("/{id}/ajustes-simulacao-irpf")
         public Mono<ResponseEntity<AjusteSimulacaoIrpfResponse>> listarAjustesSimulacao(@PathVariable String id) {
                 return ajusteSimulacaoIrpfUseCase.listar(id).map(ResponseEntity::ok);
         }
 
-        /**
-         * PUT /api/v1/persons/{id}/ajustes-simulacao-irpf
-         * Inclui ou substitui o valor manual de um ano e tipo.
-         */
+        /** @deprecated preferir {@code /ajustes-irpf} */
+        @Deprecated
         @PutMapping("/{id}/ajustes-simulacao-irpf")
         public Mono<ResponseEntity<AjusteSimulacaoIrpfResponse>> salvarAjusteSimulacao(
                         @PathVariable String id,
@@ -103,10 +137,8 @@ public class PersonController {
                 return ajusteSimulacaoIrpfUseCase.salvar(id, request).map(ResponseEntity::ok);
         }
 
-        /**
-         * DELETE /api/v1/persons/{id}/ajustes-simulacao-irpf
-         * Remove o lançamento. A simulação volta a usar o valor da declaração.
-         */
+        /** @deprecated preferir {@code /ajustes-irpf} */
+        @Deprecated
         @DeleteMapping("/{id}/ajustes-simulacao-irpf")
         public Mono<ResponseEntity<AjusteSimulacaoIrpfResponse>> excluirAjusteSimulacao(
                         @PathVariable String id,

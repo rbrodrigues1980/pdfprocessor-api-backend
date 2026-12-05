@@ -28,6 +28,8 @@ public class RubricaUseCase {
                             .descricao(request.getDescricao())
                             .categoria(request.getCategoria())
                             .ativo(true)
+                            .exigirCodigoEDescricao(
+                                    Boolean.TRUE.equals(request.getExigirCodigoEDescricao()))
                             .build();
                     return rubricaRepository.save(rubrica);
                 });
@@ -54,6 +56,18 @@ public class RubricaUseCase {
                     if (request.getCategoria() != null) {
                         rubrica.setCategoria(request.getCategoria());
                     }
+                    if (request.getExigirCodigoEDescricao() != null) {
+                        rubrica.setExigirCodigoEDescricao(request.getExigirCodigoEDescricao());
+                    }
+                    return rubricaRepository.save(rubrica);
+                });
+    }
+
+    public Mono<Rubrica> definirExigirCodigoEDescricao(String codigo, boolean exigirCodigoEDescricao) {
+        return rubricaRepository.findByCodigo(codigo)
+                .switchIfEmpty(Mono.error(new RubricaNotFoundException(codigo)))
+                .flatMap(rubrica -> {
+                    rubrica.setExigirCodigoEDescricao(exigirCodigoEDescricao);
                     return rubricaRepository.save(rubrica);
                 });
     }

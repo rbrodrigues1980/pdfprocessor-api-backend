@@ -9,5 +9,7 @@ public class UpdateRubricaRequest {
     private String descricao;
 
     private String categoria;
+
+    private Boolean exigirCodigoEDescricao;
 }
 

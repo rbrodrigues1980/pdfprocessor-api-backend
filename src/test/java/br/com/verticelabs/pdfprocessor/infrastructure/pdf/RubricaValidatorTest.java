@@ -14,7 +14,7 @@ import reactor.test.StepVerifier;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("RubricaValidator - código + descrição obrigatórios")
+@DisplayName("RubricaValidator - exigirCodigoEDescricao")
 class RubricaValidatorTest {
 
     @Mock
@@ -24,12 +24,13 @@ class RubricaValidatorTest {
     private RubricaValidator rubricaValidator;
 
     @Test
-    @DisplayName("3396: aceita quando código e descrição batem")
-    void aceita3396ComDescricaoCorreta() {
+    @DisplayName("Flag true: aceita quando código e descrição cadastrada batem")
+    void aceitaComFlagEDescricaoCorreta() {
         Rubrica rubrica = Rubrica.builder()
                 .codigo("3396")
                 .descricao("REP TAXA ADMINISTRATIVA BUA NOVO PLANO")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("3396")).thenReturn(Mono.just(rubrica));
 
@@ -40,12 +41,13 @@ class RubricaValidatorTest {
     }
 
     @Test
-    @DisplayName("3396: rejeita quando descrição diverge")
-    void rejeita3396ComDescricaoDivergente() {
+    @DisplayName("Flag true: rejeita quando descrição diverge da cadastrada")
+    void rejeitaComFlagEDescricaoDivergente() {
         Rubrica rubrica = Rubrica.builder()
                 .codigo("3396")
                 .descricao("REP TAXA ADMINISTRATIVA BUA NOVO PLANO")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("3396")).thenReturn(Mono.just(rubrica));
 
@@ -55,12 +57,13 @@ class RubricaValidatorTest {
     }
 
     @Test
-    @DisplayName("4432: aceita FUNCEF CONTR. EQUACIONAMENTO2 SALDADO")
-    void aceita4432ComDescricaoCorreta() {
+    @DisplayName("4432: aceita descrição cadastrada (pós-migração)")
+    void aceita4432ComDescricaoCadastrada() {
         Rubrica rubrica = Rubrica.builder()
                 .codigo("4432")
-                .descricao("FUNCEF CONTRIB EQU SALDADO 02")
+                .descricao("FUNCEF CONTR. EQUACIONAMENTO2 SALDADO")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4432")).thenReturn(Mono.just(rubrica));
 
@@ -71,12 +74,13 @@ class RubricaValidatorTest {
     }
 
     @Test
-    @DisplayName("4432: rejeita descrição de outra rubrica FUNCEF")
+    @DisplayName("4432: rejeita descrição diferente da cadastrada")
     void rejeita4432ComDescricaoDivergente() {
         Rubrica rubrica = Rubrica.builder()
                 .codigo("4432")
-                .descricao("FUNCEF CONTRIB EQU SALDADO 02")
+                .descricao("FUNCEF CONTR. EQUACIONAMENTO2 SALDADO")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4432")).thenReturn(Mono.just(rubrica));
 
@@ -92,6 +96,7 @@ class RubricaValidatorTest {
                 .codigo("4436")
                 .descricao("FUNCEF CONTRIB EQU SALDADO 02 GRT NATAL")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4436")).thenReturn(Mono.just(rubrica));
 
@@ -108,6 +113,7 @@ class RubricaValidatorTest {
                 .codigo("4436")
                 .descricao("FUNCEF CONTRIB EQU SALDADO 02 GRT NATAL")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4436")).thenReturn(Mono.just(rubrica));
 
@@ -117,12 +123,13 @@ class RubricaValidatorTest {
     }
 
     @Test
-    @DisplayName("Outras rubricas: valida só por código (descrição não obriga)")
+    @DisplayName("Flag false/null: valida só por código (descrição não obriga)")
     void outrasRubricasSoPorCodigo() {
         Rubrica rubrica = Rubrica.builder()
                 .codigo("4482")
                 .descricao("CONTRIBUIÇÃO EXTRAORDINÁRIA ABONO ANUAL 2015")
                 .ativo(true)
+                .exigirCodigoEDescricao(false)
                 .build();
         when(rubricaRepository.findByCodigo("4482")).thenReturn(Mono.just(rubrica));
 
@@ -133,12 +140,30 @@ class RubricaValidatorTest {
     }
 
     @Test
-    @DisplayName("3396: aceita com variação de espaços/caixa")
-    void aceita3396ComNormalizacao() {
+    @DisplayName("Flag null: trata como false e aceita qualquer descrição")
+    void flagNullAceitaQualquerDescricao() {
+        Rubrica rubrica = Rubrica.builder()
+                .codigo("4482")
+                .descricao("CONTRIBUIÇÃO EXTRAORDINÁRIA ABONO ANUAL 2015")
+                .ativo(true)
+                .exigirCodigoEDescricao(null)
+                .build();
+        when(rubricaRepository.findByCodigo("4482")).thenReturn(Mono.just(rubrica));
+
+        StepVerifier.create(rubricaValidator.validateRubrica(
+                        "4482", "TEXTO DIFERENTE"))
+                .expectNext(rubrica)
+                .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("Flag true: aceita com variação de espaços/caixa")
+    void aceitaComNormalizacao() {
         Rubrica rubrica = Rubrica.builder()
                 .codigo("3396")
                 .descricao("REP TAXA ADMINISTRATIVA BUA NOVO PLANO")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("3396")).thenReturn(Mono.just(rubrica));
 
@@ -155,6 +180,7 @@ class RubricaValidatorTest {
                 .codigo("4326")
                 .descricao("IMPOSTO RENDA ACAO JUDICIAL")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4326")).thenReturn(Mono.just(rubrica));
 
@@ -171,6 +197,7 @@ class RubricaValidatorTest {
                 .codigo("4326")
                 .descricao("IMPOSTO RENDA ACAO JUDICIAL")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4326")).thenReturn(Mono.just(rubrica));
 
@@ -186,6 +213,7 @@ class RubricaValidatorTest {
                 .codigo("4426")
                 .descricao("IR AB. AN. FUNCEF AC. JUDIC")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4426")).thenReturn(Mono.just(rubrica));
 
@@ -202,6 +230,7 @@ class RubricaValidatorTest {
                 .codigo("4426")
                 .descricao("IR AB. AN. FUNCEF AC. JUDIC")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4426")).thenReturn(Mono.just(rubrica));
 
@@ -217,6 +246,7 @@ class RubricaValidatorTest {
                 .codigo("4327")
                 .descricao("IMPOSTO DE RENDA - DEP JUDICIAL")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4327")).thenReturn(Mono.just(rubrica));
 
@@ -233,6 +263,7 @@ class RubricaValidatorTest {
                 .codigo("4327")
                 .descricao("IMPOSTO DE RENDA - DEP JUDICIAL")
                 .ativo(true)
+                .exigirCodigoEDescricao(true)
                 .build();
         when(rubricaRepository.findByCodigo("4327")).thenReturn(Mono.just(rubrica));
 

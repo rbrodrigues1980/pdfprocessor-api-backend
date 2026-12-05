@@ -5,6 +5,7 @@ import br.com.verticelabs.pdfprocessor.domain.exceptions.RubricaDuplicadaExcepti
 import br.com.verticelabs.pdfprocessor.domain.exceptions.RubricaNotFoundException;
 import br.com.verticelabs.pdfprocessor.domain.model.Rubrica;
 import br.com.verticelabs.pdfprocessor.interfaces.rubricas.dto.CreateRubricaRequest;
+import br.com.verticelabs.pdfprocessor.interfaces.rubricas.dto.ExigirCodigoDescricaoRequest;
 import br.com.verticelabs.pdfprocessor.interfaces.rubricas.dto.UpdateRubricaRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,7 +24,9 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -428,6 +431,56 @@ class RubricaControllerTest {
                 .expectHeader().contentType(MediaType.APPLICATION_JSON)
                 .expectBodyList(Rubrica.class)
                 .hasSize(0);
+    }
+
+    @Test
+    @DisplayName("Deve definir exigirCodigoEDescricao com sucesso - 200 OK")
+    void deveDefinirExigirCodigoEDescricaoComSucesso() {
+        ExigirCodigoDescricaoRequest request = new ExigirCodigoDescricaoRequest();
+        request.setExigirCodigoEDescricao(true);
+
+        Rubrica rubrica = Rubrica.builder()
+                .id("123")
+                .codigo("3396")
+                .descricao("REP TAXA ADMINISTRATIVA BUA NOVO PLANO")
+                .ativo(true)
+                .exigirCodigoEDescricao(true)
+                .build();
+
+        when(rubricaUseCase.definirExigirCodigoEDescricao(eq("3396"), eq(true)))
+                .thenReturn(Mono.just(rubrica));
+
+        webTestClient.patch()
+                .uri("/rubricas/3396/exigir-codigo-descricao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.codigo").isEqualTo("3396")
+                .jsonPath("$.exigirCodigoEDescricao").isEqualTo(true);
+    }
+
+    @Test
+    @DisplayName("Deve retornar 404 ao definir exigirCodigoEDescricao em rubrica inexistente")
+    void deveRetornar404AoDefinirExigirCodigoEDescricaoInexistente() {
+        ExigirCodigoDescricaoRequest request = new ExigirCodigoDescricaoRequest();
+        request.setExigirCodigoEDescricao(false);
+
+        when(rubricaUseCase.definirExigirCodigoEDescricao(anyString(), anyBoolean()))
+                .thenReturn(Mono.error(new RubricaNotFoundException("999")));
+
+        webTestClient.patch()
+                .uri("/rubricas/999/exigir-codigo-descricao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectHeader().contentType(MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.status").isEqualTo(404)
+                .jsonPath("$.error").exists();
     }
 }
 
