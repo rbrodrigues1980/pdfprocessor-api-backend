@@ -1,7 +1,7 @@
 package br.com.verticelabs.pdfprocessor.application.persons;
 
+import br.com.verticelabs.pdfprocessor.application.consolidation.ConsolidationUseCase;
 import br.com.verticelabs.pdfprocessor.application.incometax.AjusteManualIrpfResolver;
-import br.com.verticelabs.pdfprocessor.application.incometax.AjusteSimulacaoIrpf;
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrSimuladorMotorService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrTributacaoService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.ModeloTributacaoResultDTO;
@@ -22,12 +22,14 @@ import br.com.verticelabs.pdfprocessor.infrastructure.excel.ExcelIrpfDeducoesRes
 import br.com.verticelabs.pdfprocessor.infrastructure.excel.ExcelIrpfDeducoesResumoHelper;
 import br.com.verticelabs.pdfprocessor.infrastructure.excel.ExcelIrpfSimulacaoMapper;
 import br.com.verticelabs.pdfprocessor.infrastructure.excel.ExcelResumoGeralHelper;
+import br.com.verticelabs.pdfprocessor.infrastructure.excel.PrevComplPlanilhaHelper;
 import br.com.verticelabs.pdfprocessor.infrastructure.security.ReactiveSecurityContextHelper;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfCampoDto;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfPreviewRequest;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfResponse;
 import br.com.verticelabs.pdfprocessor.interfaces.persons.dto.AjusteIrpfSaveRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -41,6 +43,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AjusteIrpfUseCase {
@@ -50,6 +53,7 @@ public class AjusteIrpfUseCase {
 
     private final GetPersonByIdUseCase getPersonByIdUseCase;
     private final PayrollDocumentRepository documentRepository;
+    private final ConsolidationUseCase consolidationUseCase;
     private final IrTributacaoService tributacaoService;
     private final IrSimuladorMotorService simuladorMotorService;
     private final ExcelIrpfSimulacaoMapper excelIrpfSimulacaoMapper;
@@ -66,13 +70,13 @@ public class AjusteIrpfUseCase {
                         .flatMap(anos -> {
                             String ano = resolverAno(anoCalendario, anos);
                             return documentoDoAno(person, ano)
-                                    .map(doc -> {
+                                    .flatMap(doc -> {
                                         IrpfDeclaracaoData data = doc.getIrpfData();
                                         AjusteManualIrpfResolver.migrarLegado(data);
                                         Map<CampoAjusteIrpf, BigDecimal> ov =
                                                 AjusteManualIrpfResolver.mapa(data, destino);
-                                        return montarResposta(person, anos, ano, data.getExercicio(),
-                                                destino, data, ov, null);
+                                        return montarRespostaComCalculo(
+                                                person, anos, ano, data.getExercicio(), destino, data, ov);
                                     });
                         }));
     }
@@ -101,8 +105,8 @@ public class AjusteIrpfUseCase {
                                         IrpfDeclaracaoData data = docs.get(0).getIrpfData();
                                         Map<CampoAjusteIrpf, BigDecimal> ov =
                                                 AjusteManualIrpfResolver.mapa(data, destino);
-                                        return Mono.just(montarResposta(person, anos, ano,
-                                                data.getExercicio(), destino, data, ov, null));
+                                        return montarRespostaComCalculo(
+                                                person, anos, ano, data.getExercicio(), destino, data, ov);
                                     });
                         }));
     }
@@ -118,29 +122,92 @@ public class AjusteIrpfUseCase {
                                 .flatMap(anos -> {
                                     IrpfDeclaracaoData original = doc.getIrpfData();
                                     AjusteManualIrpfResolver.migrarLegado(original);
-                                    IrpfDeclaracaoData draftData = original.toBuilder()
-                                            .ajustesManuais(original.getAjustesManuais() != null
-                                                    ? new ArrayList<>(original.getAjustesManuais())
-                                                    : new ArrayList<>())
-                                            .build();
+                                    IrpfDeclaracaoData draftData = copiarComAjustes(original);
                                     AjusteManualIrpfResolver.salvarLote(draftData, destino, draft);
-                                    IrpfDeclaracaoData aplicada = AjusteManualIrpfResolver.aplicar(
-                                            draftData, destino);
-
-                                    Integer anoInt = Integer.parseInt(ano);
-                                    return Mono.zip(
-                                                    tributacaoService.buscarFaixas(anoInt, TIPO_ANUAL).collectList(),
-                                                    tributacaoService.buscarParametros(anoInt, TIPO_ANUAL)
-                                                            .defaultIfEmpty(new IrParametrosAnuais()))
-                                            .map(tuple -> {
-                                                List<IrTabelaTributacao> faixas = tuple.getT1();
-                                                IrParametrosAnuais params = tuple.getT2();
-                                                Map<CampoAjusteIrpf, BigDecimal> calculados =
-                                                        calcularCampos(aplicada, destino, draftData, faixas, params);
-                                                return montarResposta(person, anos, ano, original.getExercicio(),
-                                                        destino, original, draft, calculados);
-                                            });
+                                    return montarRespostaComCalculo(
+                                            person, anos, ano, original.getExercicio(),
+                                            destino, original, draft);
                                 })));
+    }
+
+    /**
+     * Calcula base (sem overrides manuais) e efetivo (com overrides) e monta a resposta.
+     * Assim cada destino expõe sua própria base (ex.: prev. complementar 22.908 vs 24.759).
+     */
+    private Mono<AjusteIrpfResponse> montarRespostaComCalculo(
+            Person person,
+            List<AjusteIrpfResponse.DeclaracaoAno> anos,
+            String ano,
+            String exercicio,
+            DestinoAjusteIrpf destino,
+            IrpfDeclaracaoData fonte,
+            Map<CampoAjusteIrpf, BigDecimal> overrides) {
+
+        Integer anoInt = Integer.parseInt(ano);
+        Mono<BigDecimal> prevComplPlanilhaMono = destino == DestinoAjusteIrpf.SIMULACAO
+                ? carregarPrevComplPlanilha(person, ano, fonte)
+                : Mono.just(BigDecimal.ZERO);
+
+        return Mono.zip(
+                        tributacaoService.buscarFaixas(anoInt, TIPO_ANUAL).collectList(),
+                        tributacaoService.buscarParametros(anoInt, TIPO_ANUAL)
+                                .defaultIfEmpty(new IrParametrosAnuais()),
+                        prevComplPlanilhaMono)
+                .map(tuple -> {
+                    List<IrTabelaTributacao> faixas = tuple.getT1();
+                    IrParametrosAnuais params = tuple.getT2();
+                    BigDecimal prevComplPlanilha = tuple.getT3();
+
+                    IrpfDeclaracaoData semOverrides = copiarComAjustes(fonte);
+                    AjusteManualIrpfResolver.limparDestino(semOverrides, destino);
+                    IrpfDeclaracaoData aplicadaBase = AjusteManualIrpfResolver.aplicar(semOverrides, destino);
+                    Map<CampoAjusteIrpf, BigDecimal> baseCalc =
+                            calcularCampos(aplicadaBase, destino, semOverrides, faixas, params, prevComplPlanilha);
+
+                    IrpfDeclaracaoData comOverrides = copiarComAjustes(fonte);
+                    if (overrides != null && !overrides.isEmpty()) {
+                        AjusteManualIrpfResolver.salvarLote(comOverrides, destino, overrides);
+                    }
+                    IrpfDeclaracaoData aplicadaEfetiva = AjusteManualIrpfResolver.aplicar(comOverrides, destino);
+                    Map<CampoAjusteIrpf, BigDecimal> efetivoCalc =
+                            calcularCampos(aplicadaEfetiva, destino, comOverrides, faixas, params, prevComplPlanilha);
+
+                    Map<CampoAjusteIrpf, BigDecimal> ovEfetivos =
+                            AjusteManualIrpfResolver.mapa(comOverrides, destino);
+
+                    return montarResposta(person, anos, ano, exercicio, destino, fonte,
+                            ovEfetivos, baseCalc, efetivoCalc);
+                });
+    }
+
+    /**
+     * Mesma base de prev. complementar da simulação do Excel:
+     * contracheques/ficha + pagamentos cód. 36/37/38 externos.
+     */
+    private Mono<BigDecimal> carregarPrevComplPlanilha(
+            Person person, String ano, IrpfDeclaracaoData declaracao) {
+        return consolidationUseCase
+                .consolidate(person.getCpf(), person.getTenantId(), null, null)
+                .map(consolidated ->
+                        PrevComplPlanilhaHelper.calcularPrevComplSimulacao(consolidated, ano, declaracao))
+                .doOnNext(v -> log.info(
+                        "Prev. complementar planilha pessoa {} ano {}: {}",
+                        person.getId(), ano, v))
+                .onErrorResume(err -> {
+                    log.warn(
+                            "Falha ao consolidar prev. complementar planilha pessoa {} ano {}: {}",
+                            person.getId(), ano, err.toString());
+                    return Mono.just(BigDecimal.ZERO);
+                })
+                .defaultIfEmpty(BigDecimal.ZERO);
+    }
+
+    private static IrpfDeclaracaoData copiarComAjustes(IrpfDeclaracaoData original) {
+        return original.toBuilder()
+                .ajustesManuais(original.getAjustesManuais() != null
+                        ? new ArrayList<>(original.getAjustesManuais())
+                        : new ArrayList<>())
+                .build();
     }
 
     private Map<CampoAjusteIrpf, BigDecimal> calcularCampos(
@@ -148,17 +215,18 @@ public class AjusteIrpfUseCase {
             DestinoAjusteIrpf destino,
             IrpfDeclaracaoData comOverrides,
             List<IrTabelaTributacao> faixas,
-            IrParametrosAnuais params) {
+            IrParametrosAnuais params,
+            BigDecimal prevComplPlanilha) {
 
         Map<CampoAjusteIrpf, BigDecimal> out = new EnumMap<>(CampoAjusteIrpf.class);
 
-        BigDecimal prevPlanilha = destino == DestinoAjusteIrpf.SIMULACAO
-                ? AjusteManualIrpfResolver.override(comOverrides, destino, CampoAjusteIrpf.PREV_COMPLEMENTAR)
-                : null;
-        boolean preferirPlanilha = destino == DestinoAjusteIrpf.SIMULACAO && prevPlanilha == null;
+        // Mesmo contrato do Excel: simulação recebe prev. da planilha com preferir=true;
+        // override manual (se houver) já está em aplicada via aplicar()/ajusteSimulacaoPrevComplementar.
+        BigDecimal prevParaMapper = destino == DestinoAjusteIrpf.SIMULACAO ? nvl(prevComplPlanilha) : null;
+        boolean preferirPlanilha = destino == DestinoAjusteIrpf.SIMULACAO;
 
         SimuladorIrpfRequest req = excelIrpfSimulacaoMapper.fromDeclaracao(
-                aplicada, prevPlanilha, preferirPlanilha);
+                aplicada, prevParaMapper, preferirPlanilha);
         req.setInssDomesticoComoCreditoImposto(true);
         if (AjusteManualIrpfResolver.override(comOverrides, destino, CampoAjusteIrpf.PREV_COMPLEMENTAR) != null) {
             req.setPrevidenciaPrivadaSemTeto(true);
@@ -169,7 +237,7 @@ public class AjusteIrpfUseCase {
 
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
                 ? deducoesResumoHelper.montarConformeDeclaracao(aplicada)
-                : deducoesResumoHelper.montar(aplicada, req, prevPlanilha, params);
+                : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params);
 
         out.put(CampoAjusteIrpf.TOTAL_RENDIMENTOS, nvl(aplicada.getRendimentosTributaveisTotal()));
         out.put(CampoAjusteIrpf.PREV_OFICIAL_PUBLICA, deducoes.getPrevOficialPublica());
@@ -231,24 +299,30 @@ public class AjusteIrpfUseCase {
             DestinoAjusteIrpf destino,
             IrpfDeclaracaoData original,
             Map<CampoAjusteIrpf, BigDecimal> overrides,
-            Map<CampoAjusteIrpf, BigDecimal> calculados) {
+            Map<CampoAjusteIrpf, BigDecimal> baseCalc,
+            Map<CampoAjusteIrpf, BigDecimal> efetivoCalc) {
 
         List<AjusteIrpfCampoDto> campos = new ArrayList<>();
         for (CampoAjusteIrpf campo : CampoAjusteIrpf.values()) {
-            BigDecimal valorOriginal = AjusteManualIrpfResolver.lerOriginal(original, campo);
+            BigDecimal pdfOriginal = AjusteManualIrpfResolver.lerOriginal(original, campo);
             BigDecimal valorAjuste = overrides != null ? overrides.get(campo) : null;
+
+            // Base do destino: cálculo sem override (ex. simulação com aproveitamento) ou PDF
+            BigDecimal valorOriginal = baseCalc != null && baseCalc.containsKey(campo)
+                    ? baseCalc.get(campo)
+                    : pdfOriginal;
+
             BigDecimal valorEfetivo;
-            if (!campo.isEditavel() && calculados != null && calculados.containsKey(campo)) {
-                valorEfetivo = calculados.get(campo);
-            } else if (campo.isEditavel()) {
+            if (campo.isEditavel()) {
                 valorEfetivo = valorAjuste != null ? valorAjuste : valorOriginal;
-            } else if (calculados != null && calculados.containsKey(campo)) {
-                valorEfetivo = calculados.get(campo);
+            } else if (efetivoCalc != null && efetivoCalc.containsKey(campo)) {
+                valorEfetivo = efetivoCalc.get(campo);
+            } else if (baseCalc != null && baseCalc.containsKey(campo)) {
+                valorEfetivo = baseCalc.get(campo);
             } else {
-                valorEfetivo = valorOriginal;
+                valorEfetivo = pdfOriginal;
             }
-            // Para editáveis no preview, se houver cálculo de dedução efetiva (ex. prev compl),
-            // manter efetivo do override/original; calculados só nas linhas !editavel.
+
             campos.add(AjusteIrpfCampoDto.builder()
                     .campo(campo.name())
                     .area(campo.getArea().name())
