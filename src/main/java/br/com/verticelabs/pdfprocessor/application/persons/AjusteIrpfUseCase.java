@@ -2,6 +2,8 @@ package br.com.verticelabs.pdfprocessor.application.persons;
 
 import br.com.verticelabs.pdfprocessor.application.consolidation.ConsolidationUseCase;
 import br.com.verticelabs.pdfprocessor.application.incometax.AjusteManualIrpfResolver;
+import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator;
+import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator.ImpostoSobreBase;
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrSimuladorMotorService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrTributacaoService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.ModeloTributacaoResultDTO;
@@ -56,6 +58,7 @@ public class AjusteIrpfUseCase {
     private final ConsolidationUseCase consolidationUseCase;
     private final IrTributacaoService tributacaoService;
     private final IrSimuladorMotorService simuladorMotorService;
+    private final IrpfResultadoPorDestinoCalculator resultadoPorDestinoCalculator;
     private final ExcelIrpfSimulacaoMapper excelIrpfSimulacaoMapper;
     private final ExcelIrpfDeducoesResumoHelper deducoesResumoHelper;
     private final ExcelResumoGeralHelper resumoGeralHelper;
@@ -254,26 +257,22 @@ public class AjusteIrpfUseCase {
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
                 .subtract(nvl(deducoes.getTotalDeducoes())).max(BigDecimal.ZERO).setScale(2, RM);
-        BigDecimal imposto = modelo.getImpostoDevidoAposReducao();
-        BigDecimal incentivo = nvl(modelo.getDeducoesEspeciais());
-        BigDecimal impostoI = modelo.getImpostoDevidoFinal();
+        ImpostoSobreBase impostoSobreBase = resultadoPorDestinoCalculator.reconciliarImpostoSobreBase(
+                base, modelo, req, faixas, params);
         BigDecimal credito = nvl(modelo.getCreditoInssDomestico());
-        BigDecimal impostoII = modelo.getImpostoDevidoII() != null
-                ? modelo.getImpostoDevidoII()
-                : impostoI;
         BigDecimal rra = nvl(aplicada.getImpostoSobreRRA());
         BigDecimal lei = nvl(aplicada.getImpostoSobreLei14754());
-        BigDecimal totalDevido = nvl(impostoII).add(rra).add(lei).setScale(2, RM);
+        BigDecimal totalDevido = nvl(impostoSobreBase.impostoDevidoII()).add(rra).add(lei).setScale(2, RM);
 
         out.put(CampoAjusteIrpf.BASE_CALCULO, base);
-        out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO, imposto);
-        out.put(CampoAjusteIrpf.DEDUCAO_INCENTIVO, incentivo);
-        out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO_I, impostoI);
+        out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO, impostoSobreBase.impostoDevido());
+        out.put(CampoAjusteIrpf.DEDUCAO_INCENTIVO, impostoSobreBase.deducaoIncentivo());
+        out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO_I, impostoSobreBase.impostoDevidoI());
         out.put(CampoAjusteIrpf.PREV_EMPREGADOR_DOMESTICO, credito);
-        out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO_II, impostoII);
+        out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO_II, impostoSobreBase.impostoDevidoII());
         out.put(CampoAjusteIrpf.IMPOSTO_DEVIDO_RRA, rra);
         out.put(CampoAjusteIrpf.IMPOSTO_LEI_14754, lei);
-        out.put(CampoAjusteIrpf.ALIQUOTA_EFETIVA, modelo.getAliquotaEfetiva());
+        out.put(CampoAjusteIrpf.ALIQUOTA_EFETIVA, impostoSobreBase.aliquotaEfetiva());
         out.put(CampoAjusteIrpf.TOTAL_IMPOSTO_DEVIDO, totalDevido);
 
         BigDecimal totalPago = somarImpostoPago(aplicada);

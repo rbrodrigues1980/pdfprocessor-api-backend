@@ -26,7 +26,8 @@ final class ExcelResumoGeralTestSupport {
     static IrpfResultadoPorDestinoCalculator novoCalculator(
             IrSimuladorMotorService motor,
             ExcelIrpfSimulacaoMapper mapper) {
-        return new IrpfResultadoPorDestinoCalculator(motor, mapper, novasDeducoes(motor));
+        return new IrpfResultadoPorDestinoCalculator(
+                motor, new IrCalculoProgressivoService(), mapper, novasDeducoes(motor));
     }
 
     static ExcelResumoGeralHelper novoResumoHelper() {
