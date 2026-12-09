@@ -43,11 +43,10 @@ class AjusteSimulacaoIrpfExcelTest {
                 .ajusteSimulacaoImpostoDepositoJudicialCivel(new BigDecimal("6423.85"))
                 .build();
 
-        IrSimuladorMotorService motor = new IrSimuladorMotorService(
-                new IrCalculoProgressivoService(), new IrDoacoesDeducaoCalculator());
-        ExcelIrpfSimulacaoMapper mapper = new ExcelIrpfSimulacaoMapper(new IrPagamentosDeducaoAggregator());
-        ExcelIrpfDeducoesResumoHelper deducoes = new ExcelIrpfDeducoesResumoHelper(motor, new IrPagamentosDeducaoAggregator());
-        ExcelResumoGeralHelper resumo = new ExcelResumoGeralHelper(motor, mapper);
+        IrSimuladorMotorService motor = ExcelResumoGeralTestSupport.novoMotor();
+        ExcelIrpfSimulacaoMapper mapper = ExcelResumoGeralTestSupport.novoMapper();
+        ExcelIrpfDeducoesResumoHelper deducoes = ExcelResumoGeralTestSupport.novasDeducoes(motor);
+        ExcelResumoGeralHelper resumo = ExcelResumoGeralTestSupport.novoResumoHelper(motor, mapper);
         ConsolidationExcelServiceImpl service = novoService(motor, mapper, deducoes, resumo);
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
@@ -55,27 +54,29 @@ class AjusteSimulacaoIrpfExcelTest {
             Sheet simulacao = workbook.createSheet("simulacao");
             Person person = Person.builder().nome("LEONIDIO").cpf("19591250525").build();
 
-            invocar(service, "addBlocoConformeDeclaracaoCompleta",
-                    entregue, person, data, 0,
-                    style(workbook), style(workbook), style(workbook), style(workbook),
-                    style(workbook), style(workbook), style(workbook), style(workbook));
             IrParametrosAnuais params = IrParametrosAnuais.builder()
                     .deducaoDependente(new BigDecimal("2275.08"))
                     .limiteInstrucao(new BigDecimal("3561.50"))
                     .limiteDescontoSimplificado(new BigDecimal("16754.34"))
                     .build();
+            Map<String, List<IrTabelaTributacao>> tabelas = Map.of("2019", List.of(IrTabelaTributacao.builder()
+                    .anoCalendario(2019)
+                    .tipoIncidencia("ANUAL")
+                    .faixa(1)
+                    .limiteInferior(BigDecimal.ZERO)
+                    .aliquota(BigDecimal.ZERO)
+                    .deducao(BigDecimal.ZERO)
+                    .descricao("Isento")
+                    .build()));
+            Map<String, IrParametrosAnuais> parametros = Map.of("2019", params);
+
+            invocar(service, "addBlocoConformeDeclaracaoCompleta",
+                    entregue, person, "2019", data, null, tabelas, parametros, 0,
+                    style(workbook), style(workbook), style(workbook), style(workbook),
+                    style(workbook), style(workbook), style(workbook), style(workbook));
             invocar(service, "addBlocoSimulacaoCompletaPlanilha",
                     simulacao, person, "2019", data, BigDecimal.ZERO, null,
-                    Map.of("2019", List.of(IrTabelaTributacao.builder()
-                            .anoCalendario(2019)
-                            .tipoIncidencia("ANUAL")
-                            .faixa(1)
-                            .limiteInferior(BigDecimal.ZERO)
-                            .aliquota(BigDecimal.ZERO)
-                            .deducao(BigDecimal.ZERO)
-                            .descricao("Isento")
-                            .build())),
-                    Map.of("2019", params), 0,
+                    tabelas, parametros, 0,
                     style(workbook), style(workbook), style(workbook), style(workbook),
                     style(workbook), style(workbook), style(workbook), style(workbook), style(workbook));
 
@@ -117,6 +118,8 @@ class AjusteSimulacaoIrpfExcelTest {
                 args[i] = deducoes;
             } else if (tipos[i].equals(ExcelResumoGeralHelper.class)) {
                 args[i] = resumo;
+            } else if (tipos[i].equals(br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator.class)) {
+                args[i] = ExcelResumoGeralTestSupport.novoCalculator(motor, mapper);
             }
         }
         return (ConsolidationExcelServiceImpl) ctor.newInstance(args);

@@ -1,16 +1,13 @@
 package br.com.verticelabs.pdfprocessor.infrastructure.excel;
 
-import br.com.verticelabs.pdfprocessor.application.incometax.AjusteSimulacaoIrpf;
-import br.com.verticelabs.pdfprocessor.application.tributacao.IrSimuladorMotorService;
-import br.com.verticelabs.pdfprocessor.application.tributacao.dto.ModeloTributacaoResultDTO;
-import br.com.verticelabs.pdfprocessor.application.tributacao.dto.SimuladorIrpfRequest;
-import br.com.verticelabs.pdfprocessor.application.tributacao.dto.SimuladorIrpfResponse;
+import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator;
+import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator.CalculoDestino;
+import br.com.verticelabs.pdfprocessor.domain.model.DestinoAjusteIrpf;
 import br.com.verticelabs.pdfprocessor.domain.model.IrParametrosAnuais;
 import br.com.verticelabs.pdfprocessor.domain.model.IrTabelaTributacao;
 import br.com.verticelabs.pdfprocessor.domain.model.InformeRendimentosData;
 import br.com.verticelabs.pdfprocessor.domain.model.InformeRendimentosData.InformacaoComplementarJudiciaria;
 import br.com.verticelabs.pdfprocessor.domain.model.IrpfDeclaracaoData;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -29,7 +26,6 @@ import java.util.TreeMap;
  * Regras de negócio da aba Resumo Geral (colunas B–H por ano-calendário).
  */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class ExcelResumoGeralHelper {
 
@@ -67,8 +63,7 @@ public class ExcelResumoGeralHelper {
         DATAS_VENCIMENTO = Collections.unmodifiableMap(map);
     }
 
-    private final IrSimuladorMotorService simuladorMotorService;
-    private final ExcelIrpfSimulacaoMapper excelIrpfSimulacaoMapper;
+    private final IrpfResultadoPorDestinoCalculator resultadoPorDestinoCalculator;
 
     /**
      * Resultado do bloco 2 (simulação planilha): restituição, saldo e valor positivo para Resumo Geral.
@@ -77,6 +72,10 @@ public class ExcelResumoGeralHelper {
             BigDecimal restituir,
             BigDecimal saldoPagar,
             BigDecimal valorPositivo) {
+    }
+
+    public ExcelResumoGeralHelper(IrpfResultadoPorDestinoCalculator resultadoPorDestinoCalculator) {
+        this.resultadoPorDestinoCalculator = resultadoPorDestinoCalculator;
     }
 
     public List<ExcelResumoGeralLinhaDTO> montarLinhas(
@@ -203,14 +202,17 @@ public class ExcelResumoGeralHelper {
             IrParametrosAnuais paramsAno,
             InformeRendimentosData informeRendimentos) {
 
-        BigDecimal valorDeclaracao = extrairResultadoPositivoDeclaracao(data);
+        ResultadoBloco2Simulacao blocoEntregue = calcularResultadoDeclaracaoEntregueSeguro(
+                ano, data, faixasTabela, paramsAno, informeRendimentos);
         ResultadoBloco2Simulacao bloco2 = calcularResultadoBloco2SimulacaoSeguro(
                 ano, data, prevComplPlanilha, faixasTabela, paramsAno, informeRendimentos);
+
+        BigDecimal valorDeclaracao = extrairResultadoPositivo(blocoEntregue.restituir(), blocoEntregue.saldoPagar());
         BigDecimal valorSimulacao = calcularValorColunaC(data, bloco2);
         String origemValorDeclaracao = extrairTipoResultadoPositivo(
-                data.getImpostoRestituir(), data.getSaldoImpostoPagar());
+                blocoEntregue.restituir(), blocoEntregue.saldoPagar());
         String origemValorSimulacao = extrairTipoResultadoPositivo(bloco2.restituir(), bloco2.saldoPagar());
-        BigDecimal principal = calcularPrincipal(valorDeclaracao, valorSimulacao, data, bloco2);
+        BigDecimal principal = calcularPrincipal(blocoEntregue, bloco2);
 
         // Sem impacto financeiro (principal = 0): a mudança de sistema de tributação não
         // beneficia o contribuinte (simulação igual ou pior), então a coluna
@@ -238,6 +240,10 @@ public class ExcelResumoGeralHelper {
                 .build();
     }
 
+    /**
+     * Resultado positivo da declaração entregue (com overrides manuais recalculados).
+     * Fallback: totais brutos do PDF quando não há tabela/parâmetros.
+     */
     public BigDecimal extrairResultadoPositivoDeclaracao(IrpfDeclaracaoData data) {
         return extrairResultadoPositivo(data.getImpostoRestituir(), data.getSaldoImpostoPagar());
     }
@@ -294,8 +300,16 @@ public class ExcelResumoGeralHelper {
             BigDecimal valorColunaC,
             IrpfDeclaracaoData data,
             ResultadoBloco2Simulacao bloco2) {
-        BigDecimal declNet = valorPositivoOuZero(data.getImpostoRestituir())
-                .subtract(valorPositivoOuZero(data.getSaldoImpostoPagar()));
+        ResultadoBloco2Simulacao blocoEntregue = new ResultadoBloco2Simulacao(
+                valorPositivoOuZero(data.getImpostoRestituir()),
+                valorPositivoOuZero(data.getSaldoImpostoPagar()),
+                extrairResultadoPositivo(data.getImpostoRestituir(), data.getSaldoImpostoPagar()));
+        return calcularPrincipal(blocoEntregue, bloco2);
+    }
+
+    public BigDecimal calcularPrincipal(ResultadoBloco2Simulacao blocoEntregue, ResultadoBloco2Simulacao bloco2) {
+        BigDecimal declNet = valorPositivoOuZero(blocoEntregue.restituir())
+                .subtract(valorPositivoOuZero(blocoEntregue.saldoPagar()));
         BigDecimal simNet = valorPositivoOuZero(bloco2.restituir())
                 .subtract(valorPositivoOuZero(bloco2.saldoPagar()));
         return simNet.subtract(declNet).max(ZERO).setScale(2, RM);
@@ -316,27 +330,36 @@ public class ExcelResumoGeralHelper {
             IrParametrosAnuais paramsAno,
             InformeRendimentosData informeRendimentos) {
 
-        IrpfDeclaracaoData simulacao = AjusteSimulacaoIrpf.paraSimulacao(data);
-        SimuladorIrpfRequest request = excelIrpfSimulacaoMapper.fromDeclaracao(
-                simulacao, prevComplPlanilha, true);
-        request.setInssDomesticoComoCreditoImposto(true);
+        CalculoDestino calc = resultadoPorDestinoCalculator.calcular(
+                data,
+                DestinoAjusteIrpf.SIMULACAO,
+                prevComplPlanilha,
+                faixasTabela,
+                paramsAno,
+                informeRendimentos);
+        return calc.resultado();
+    }
 
-        SimuladorIrpfResponse response = simuladorMotorService.simular(request, faixasTabela, paramsAno);
-        ModeloTributacaoResultDTO modelo = response.getModeloCompleto();
-
-        BigDecimal impostoProgressivoTotal = modelo.getImpostoDevidoII() != null
-                ? modelo.getImpostoDevidoII()
-                : modelo.getImpostoDevidoFinal();
-        BigDecimal totalDevido = modelo.getResumo() != null && modelo.getResumo().getTotalImpostoDevido() != null
-                ? modelo.getResumo().getTotalImpostoDevido()
-                : nvl(impostoProgressivoTotal)
-                        .add(nvl(data.getImpostoSobreRRA()))
-                        .add(nvl(data.getImpostoSobreLei14754()));
-        BigDecimal totalPago = AjusteSimulacaoIrpf.somarImpostoDepositoJudicialCivel(
-                        calcularTotalImpostoPagoDeclaracao(data), data)
-                .add(somarIrrfDepositoJudicial(informeRendimentos));
-
-        return calcularResultadoPositivoDeTotais(totalPago, totalDevido);
+    private ResultadoBloco2Simulacao calcularResultadoDeclaracaoEntregueSeguro(
+            String ano,
+            IrpfDeclaracaoData data,
+            List<IrTabelaTributacao> faixasTabela,
+            IrParametrosAnuais paramsAno,
+            InformeRendimentosData informeRendimentos) {
+        if (paramsAno == null || faixasTabela == null || faixasTabela.isEmpty()) {
+            log.warn(
+                    "Resumo Geral ano {}: parâmetros ou tabela ausentes — coluna B usa totais do PDF",
+                    ano);
+            return resultadoFallbackDeclaracao(data);
+        }
+        CalculoDestino calc = resultadoPorDestinoCalculator.calcular(
+                data,
+                DestinoAjusteIrpf.DECLARACAO_ENTREGUE,
+                BigDecimal.ZERO,
+                faixasTabela,
+                paramsAno,
+                informeRendimentos);
+        return calc.resultado();
     }
 
     public BigDecimal calcularResultadoSimulacaoPlanilha(
@@ -360,7 +383,14 @@ public class ExcelResumoGeralHelper {
                     ano);
             return resultadoFallbackDeclaracao(data);
         }
-        return calcularResultadoBloco2Simulacao(data, prevComplPlanilha, faixasTabela, paramsAno, informeRendimentos);
+        try {
+            return calcularResultadoBloco2Simulacao(
+                    data, prevComplPlanilha, faixasTabela, paramsAno, informeRendimentos);
+        } catch (RuntimeException ex) {
+            log.warn("Resumo Geral ano {}: falha no cálculo da simulação — fallback PDF: {}",
+                    ano, ex.toString());
+            return resultadoFallbackDeclaracao(data);
+        }
     }
 
     private ResultadoBloco2Simulacao resultadoFallbackDeclaracao(IrpfDeclaracaoData data) {
@@ -395,18 +425,12 @@ public class ExcelResumoGeralHelper {
                 saldoPositivo);
     }
 
+    /**
+     * Soma as linhas de imposto pago efetivas (respeita overrides aplicados em {@code data}).
+     * Não usa {@code impostoPagoTotal} do PDF — evita ignorar ajustes manuais.
+     */
     public BigDecimal calcularTotalImpostoPagoDeclaracao(IrpfDeclaracaoData data) {
-        if (data.getImpostoPagoTotal() != null) {
-            return data.getImpostoPagoTotal();
-        }
-        return nvl(data.getImpostoRetidoFonteTitular())
-                .add(nvl(data.getImpostoRetidoDependentes()))
-                .add(nvl(data.getCarneLeaoTitular()))
-                .add(nvl(data.getCarneLeaoDependentes()))
-                .add(nvl(data.getImpostoComplementar()))
-                .add(nvl(data.getImpostoPagoExterior()))
-                .add(nvl(data.getImpostoRetidoFonteLei11033()))
-                .add(nvl(data.getImpostoRetidoRRA()));
+        return IrpfResultadoPorDestinoCalculator.somarImpostoPagoLinhas(data);
     }
 
     /**
