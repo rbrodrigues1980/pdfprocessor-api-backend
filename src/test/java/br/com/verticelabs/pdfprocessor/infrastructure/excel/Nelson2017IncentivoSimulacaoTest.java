@@ -38,9 +38,9 @@ class Nelson2017IncentivoSimulacaoTest {
 
     @BeforeEach
     void setUp() {
-        motor = new IrSimuladorMotorService(new IrCalculoProgressivoService(), new IrDoacoesDeducaoCalculator());
-        mapper = new ExcelIrpfSimulacaoMapper(new IrPagamentosDeducaoAggregator());
-        resumoHelper = new ExcelResumoGeralHelper(motor, mapper);
+        motor = ExcelResumoGeralTestSupport.novoMotor();
+        mapper = ExcelResumoGeralTestSupport.novoMapper();
+        resumoHelper = ExcelResumoGeralTestSupport.novoResumoHelper(motor, mapper);
         params = IrParametrosAnuais.builder()
                 .deducaoDependente(new BigDecimal("2275.08"))
                 .limiteInstrucao(new BigDecimal("3561.50"))

@@ -57,10 +57,7 @@ class ElizeteResumoGeralTest {
 
     @BeforeEach
     void setUp() {
-        IrSimuladorMotorService motor = new IrSimuladorMotorService(
-                new IrCalculoProgressivoService(), new IrDoacoesDeducaoCalculator());
-        ExcelIrpfSimulacaoMapper excelMapper = new ExcelIrpfSimulacaoMapper(new IrPagamentosDeducaoAggregator());
-        resumoHelper = new ExcelResumoGeralHelper(motor, excelMapper);
+        resumoHelper = ExcelResumoGeralTestSupport.novoResumoHelper();
 
         params2016 = IrParametrosAnuais.builder()
                 .deducaoDependente(new BigDecimal("2275.08"))

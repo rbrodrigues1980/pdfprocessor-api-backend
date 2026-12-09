@@ -77,9 +77,7 @@ class ExcelResumoGeralHelperDepositoJudicialTest {
 
     @BeforeEach
     void setUp() {
-        IrSimuladorMotorService motor = new IrSimuladorMotorService(
-                new IrCalculoProgressivoService(), new IrDoacoesDeducaoCalculator());
-        helper = new ExcelResumoGeralHelper(motor, new ExcelIrpfSimulacaoMapper(new IrPagamentosDeducaoAggregator()));
+        helper = ExcelResumoGeralTestSupport.novoResumoHelper();
         informePaulo2018 = new InformeRendimentosFuncefExtractor().extract(FIXTURE_TEXT);
         params2018 = IrParametrosAnuais.builder()
                 .deducaoDependente(new BigDecimal("2275.08"))
@@ -161,6 +159,7 @@ class ExcelResumoGeralHelperDepositoJudicialTest {
                 .exercicio("2019")
                 .tipoTributacao("COMPLETO")
                 .rendimentosTributaveisTotal(new BigDecimal("100000.00"))
+                .impostoRetidoFonteTitular(new BigDecimal("9974.48"))
                 .impostoPagoTotal(new BigDecimal("9974.48"))
                 .build();
 
@@ -168,9 +167,9 @@ class ExcelResumoGeralHelperDepositoJudicialTest {
         BigDecimal judicial = helper.somarIrrfDepositoJudicial(informePaulo2018);
         BigDecimal totalPago = totalDirpf.add(judicial);
 
-        assertEquals(new BigDecimal("9974.48"), totalDirpf);
-        assertEquals(new BigDecimal("3470.00").add(new BigDecimal("523.61")), judicial);
-        assertEquals(new BigDecimal("13968.09"), totalPago);
+        assertEquals(0, new BigDecimal("9974.48").compareTo(totalDirpf));
+        assertEquals(0, new BigDecimal("3470.00").add(new BigDecimal("523.61")).compareTo(judicial));
+        assertEquals(0, new BigDecimal("13968.09").compareTo(totalPago));
     }
 
     @Test
@@ -182,6 +181,7 @@ class ExcelResumoGeralHelperDepositoJudicialTest {
                 .tipoTributacao("COMPLETO")
                 .rendimentosTributaveisTotal(new BigDecimal("80000.00"))
                 .contribuicaoPrevidenciaSocial(new BigDecimal("5000.00"))
+                .impostoRetidoFonteTitular(new BigDecimal("9974.48"))
                 .impostoPagoTotal(new BigDecimal("9974.48"))
                 .impostoRestituir(BigDecimal.ZERO)
                 .saldoImpostoPagar(new BigDecimal("1000.00"))

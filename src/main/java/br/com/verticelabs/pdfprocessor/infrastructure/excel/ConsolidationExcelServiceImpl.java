@@ -3,6 +3,8 @@ package br.com.verticelabs.pdfprocessor.infrastructure.excel;
 import br.com.verticelabs.pdfprocessor.application.excel.ExcelExportService;
 import br.com.verticelabs.pdfprocessor.application.incometax.AjusteSimulacaoIrpf;
 import br.com.verticelabs.pdfprocessor.application.incometax.IrpfPrevidenciaOficialResolver;
+import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator;
+import br.com.verticelabs.pdfprocessor.domain.model.DestinoAjusteIrpf;
 import br.com.verticelabs.pdfprocessor.application.incometax.IrpfDeclaracaoConsistencia;
 import br.com.verticelabs.pdfprocessor.application.incometax.IrpfDeclaracaoDataMapper;
 import br.com.verticelabs.pdfprocessor.infrastructure.incometax.IrpfEntregaVigenteSelector;
@@ -63,8 +65,9 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
     private final ExcelIrpfSimulacaoMapper excelIrpfSimulacaoMapper;
     private final ExcelIrpfDeducoesResumoHelper deducoesResumoHelper;
     private final ExcelResumoGeralHelper resumoGeralHelper;
-        private final ExcelResumoGeralLogoHelper resumoGeralLogoHelper;
-        private final br.com.verticelabs.pdfprocessor.application.empresas.EmpresaHonorariosResolver empresaHonorariosResolver;
+    private final IrpfResultadoPorDestinoCalculator resultadoPorDestinoCalculator;
+    private final ExcelResumoGeralLogoHelper resumoGeralLogoHelper;
+    private final br.com.verticelabs.pdfprocessor.application.empresas.EmpresaHonorariosResolver empresaHonorariosResolver;
     private final br.com.verticelabs.pdfprocessor.application.excel.ResumoGeralAssemblyService resumoGeralAssemblyService;
 
     @Override
@@ -156,17 +159,17 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                                             InformeRendimentosData informeAno =
                                                     informes != null ? informes.get(ano) : null;
                                             if (irpfAno != null) {
-                                                IrpfDeclaracaoData entregue =
-                                                        AjusteSimulacaoIrpf.paraDeclaracaoEntregue(irpfAno);
                                                 if ("SIMPLIFICADO".equalsIgnoreCase(irpfAno.getTipoTributacao())) {
                                                     currentRow = addBlocoConformeDeclaracaoSimplificada(
-                                                            sheet, person, entregue, currentRow,
+                                                            sheet, person, ano, irpfAno, informeAno,
+                                                            tabelasTributacao, parametrosTributacao, currentRow,
                                                             simTitleStyle, simBannerSubtitleStyle, simLabelStyle,
                                                             simValueStyle, simSubLabelStyle, simTotalStyle,
                                                             simTotalLabelStyle, simAliquotaStyle);
                                                 } else {
                                                     currentRow = addBlocoConformeDeclaracaoCompleta(
-                                                            sheet, person, entregue, currentRow,
+                                                            sheet, person, ano, irpfAno, informeAno,
+                                                            tabelasTributacao, parametrosTributacao, currentRow,
                                                             simTitleStyle, simBannerSubtitleStyle, simLabelStyle,
                                                             simValueStyle, simSubLabelStyle, simTotalStyle,
                                                             simTotalLabelStyle, simAliquotaStyle);
@@ -1243,13 +1246,19 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
     // =============================================
 
     /**
-     * Bloco 1 — espelho exato da declaração entregue no modelo Simplificado (valores do PDF/RESUMO).
+     * Bloco 1 — declaração entregue (modelo Simplificado), com overrides manuais recalculados.
      */
     private int addBlocoConformeDeclaracaoSimplificada(
-            Sheet sheet, Person person, IrpfDeclaracaoData data, int startRow,
+            Sheet sheet, Person person, String ano, IrpfDeclaracaoData original,
+            InformeRendimentosData informeRendimentos,
+            Map<String, java.util.List<br.com.verticelabs.pdfprocessor.domain.model.IrTabelaTributacao>> tabelasTributacao,
+            Map<String, IrParametrosAnuais> parametrosTributacao, int startRow,
             CellStyle titleStyle, CellStyle bannerSubtitleStyle, CellStyle sectionHeaderStyle,
             CellStyle valueStyle, CellStyle subLabelStyle, CellStyle totalStyle,
             CellStyle totalLabelStyle, CellStyle aliquotaStyle) {
+
+        var calc = calcularDestinoEntregue(ano, original, informeRendimentos, tabelasTributacao, parametrosTributacao);
+        IrpfDeclaracaoData data = calc != null ? calc.aplicada() : AjusteSimulacaoIrpf.paraDeclaracaoEntregue(original);
 
         int row = startRow;
         sheet.createRow(row++);
@@ -1269,42 +1278,63 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                 nvl(data.getRendimentosTributaveisTotal()), totalStyle, totalLabelStyle);
 
         row = addSimDetalhe(sheet, row, "Desconto Simplificado", data.getDescontoSimplificado(), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Base de cálculo do Imposto",
-                baseCalculoEspelho(data), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto devido", data.getImpostoDevido(), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto devido RRA", data.getImpostoSobreRRA(), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", data.getImpostoSobreLei14754(),
-                subLabelStyle, valueStyle);
-        row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", data.getAliquotaEfetiva(),
-                subLabelStyle, valueStyle);
-        row = addSimDestaqueRow(sheet, row, "Total do imposto devido", data.getTotalImpostoDevido(),
-                totalStyle, totalLabelStyle);
+        if (calc != null) {
+            row = addSimDetalhe(sheet, row, "Base de cálculo do Imposto", calc.baseCalculo(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido", calc.impostoDevido(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido RRA", calc.impostoRra(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", calc.impostoLei14754(),
+                    subLabelStyle, valueStyle);
+            row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", calc.aliquotaEfetiva(),
+                    subLabelStyle, valueStyle);
+            row = addSimDestaqueRow(sheet, row, "Total do imposto devido", calc.totalImpostoDevido(),
+                    totalStyle, totalLabelStyle);
+        } else {
+            row = addSimDetalhe(sheet, row, "Base de cálculo do Imposto",
+                    baseCalculoEspelho(data), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido", data.getImpostoDevido(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido RRA", data.getImpostoSobreRRA(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", data.getImpostoSobreLei14754(),
+                    subLabelStyle, valueStyle);
+            row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", data.getAliquotaEfetiva(),
+                    subLabelStyle, valueStyle);
+            row = addSimDestaqueRow(sheet, row, "Total do imposto devido", data.getTotalImpostoDevido(),
+                    totalStyle, totalLabelStyle);
+        }
 
         sheet.createRow(row++);
         row = addSimTituloBloco(sheet, row, "IMPOSTO PAGO", sectionHeaderStyle);
         row = addSimImpostoPagoLinhas(sheet, row, data, subLabelStyle, valueStyle);
-        row = addSimDestaqueRow(sheet, row, "Total do imposto pago", data.getImpostoPagoTotal(),
-                totalStyle, totalLabelStyle);
+        BigDecimal totalPago = calc != null
+                ? calc.totalImpostoPago()
+                : IrpfResultadoPorDestinoCalculator.somarImpostoPagoLinhas(data);
+        row = addSimDestaqueRow(sheet, row, "Total do imposto pago", totalPago, totalStyle, totalLabelStyle);
 
-        row = addSimDestaqueRow(sheet, row, "IMPOSTO A RESTITUIR", nvl(data.getImpostoRestituir()),
-                totalStyle, totalLabelStyle);
-        row = addSimDestaqueRow(sheet, row, "SALDO IMPOSTO A PAGAR", nvl(data.getSaldoImpostoPagar()),
-                totalStyle, totalLabelStyle);
+        BigDecimal restituir = calc != null ? calc.impostoRestituir() : nvl(data.getImpostoRestituir());
+        BigDecimal saldo = calc != null ? calc.saldoImpostoPagar() : nvl(data.getSaldoImpostoPagar());
+        row = addSimDestaqueRow(sheet, row, "IMPOSTO A RESTITUIR", restituir, totalStyle, totalLabelStyle);
+        row = addSimDestaqueRow(sheet, row, "SALDO IMPOSTO A PAGAR", saldo, totalStyle, totalLabelStyle);
 
         sheet.createRow(row++);
         return row;
     }
 
     /**
-     * Bloco 1 — espelho exato da declaração entregue no modelo Completo (deduções legais, valores do PDF/RESUMO).
+     * Bloco 1 — declaração entregue (modelo Completo), com overrides manuais recalculados.
      */
     private int addBlocoConformeDeclaracaoCompleta(
-            Sheet sheet, Person person, IrpfDeclaracaoData data, int startRow,
+            Sheet sheet, Person person, String ano, IrpfDeclaracaoData original,
+            InformeRendimentosData informeRendimentos,
+            Map<String, java.util.List<br.com.verticelabs.pdfprocessor.domain.model.IrTabelaTributacao>> tabelasTributacao,
+            Map<String, IrParametrosAnuais> parametrosTributacao, int startRow,
             CellStyle titleStyle, CellStyle bannerSubtitleStyle, CellStyle sectionHeaderStyle,
             CellStyle valueStyle, CellStyle subLabelStyle, CellStyle totalStyle,
             CellStyle totalLabelStyle, CellStyle aliquotaStyle) {
 
-        ExcelIrpfDeducoesResumoDTO deducoes = deducoesResumoHelper.montarConformeDeclaracao(data);
+        var calc = calcularDestinoEntregue(ano, original, informeRendimentos, tabelasTributacao, parametrosTributacao);
+        IrpfDeclaracaoData data = calc != null ? calc.aplicada() : AjusteSimulacaoIrpf.paraDeclaracaoEntregue(original);
+        ExcelIrpfDeducoesResumoDTO deducoes = calc != null
+                ? calc.deducoes()
+                : deducoesResumoHelper.montarConformeDeclaracao(data);
 
         int row = startRow;
         sheet.createRow(row++);
@@ -1330,36 +1360,87 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
 
         sheet.createRow(row++);
         row = addSimTituloBloco(sheet, row, "IMPOSTO DEVIDO", sectionHeaderStyle);
-        row = addSimDetalhe(sheet, row, "Base de cálculo do Imposto",
-                baseCalculoEspelho(data), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto devido", data.getImpostoDevido(), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Dedução de incentivo", data.getDeducaoIncentivo(), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto devido I", data.getImpostoDevidoI(), subLabelStyle, valueStyle);
-        row = addSimInssDomesticoEspelhoSePresente(sheet, row, data, subLabelStyle, valueStyle);
-        if (deveExibirImpostoDevidoIIEspelho(data)) {
-            row = addSimDetalhe(sheet, row, "Imposto devido II", data.getImpostoDevidoII(), subLabelStyle, valueStyle);
+        if (calc != null) {
+            row = addSimDetalhe(sheet, row, "Base de cálculo do Imposto", calc.baseCalculo(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido", calc.impostoDevido(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Dedução de incentivo", calc.deducaoIncentivo(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido I", calc.impostoDevidoI(), subLabelStyle, valueStyle);
+            if (nvl(calc.creditoInssDomestico()).compareTo(BigDecimal.ZERO) > 0) {
+                row = addSimDetalhe(sheet, row, "Contribuição Prev. Empregador Doméstico",
+                        calc.creditoInssDomestico(), subLabelStyle, valueStyle);
+            }
+            if (nvl(calc.creditoInssDomestico()).compareTo(BigDecimal.ZERO) > 0
+                    || deveExibirImpostoDevidoIIEspelho(data)) {
+                row = addSimDetalhe(sheet, row, "Imposto devido II", calc.impostoDevidoII(), subLabelStyle, valueStyle);
+            }
+            row = addSimDetalhe(sheet, row, "Imposto devido RRA", calc.impostoRra(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", calc.impostoLei14754(),
+                    subLabelStyle, valueStyle);
+            row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", calc.aliquotaEfetiva(),
+                    subLabelStyle, valueStyle);
+            row = addSimDestaqueRow(sheet, row, "Total do imposto devido", calc.totalImpostoDevido(),
+                    totalStyle, totalLabelStyle);
+        } else {
+            row = addSimDetalhe(sheet, row, "Base de cálculo do Imposto",
+                    baseCalculoEspelho(data), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido", data.getImpostoDevido(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Dedução de incentivo", data.getDeducaoIncentivo(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto devido I", data.getImpostoDevidoI(), subLabelStyle, valueStyle);
+            row = addSimInssDomesticoEspelhoSePresente(sheet, row, data, subLabelStyle, valueStyle);
+            if (deveExibirImpostoDevidoIIEspelho(data)) {
+                row = addSimDetalhe(sheet, row, "Imposto devido II", data.getImpostoDevidoII(), subLabelStyle, valueStyle);
+            }
+            row = addSimDetalhe(sheet, row, "Imposto devido RRA", data.getImpostoSobreRRA(), subLabelStyle, valueStyle);
+            row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", data.getImpostoSobreLei14754(),
+                    subLabelStyle, valueStyle);
+            row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", data.getAliquotaEfetiva(),
+                    subLabelStyle, valueStyle);
+            row = addSimDestaqueRow(sheet, row, "Total do imposto devido", data.getTotalImpostoDevido(),
+                    totalStyle, totalLabelStyle);
         }
-        row = addSimDetalhe(sheet, row, "Imposto devido RRA", data.getImpostoSobreRRA(), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", data.getImpostoSobreLei14754(),
-                subLabelStyle, valueStyle);
-        row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", data.getAliquotaEfetiva(),
-                subLabelStyle, valueStyle);
-        row = addSimDestaqueRow(sheet, row, "Total do imposto devido", data.getTotalImpostoDevido(),
-                totalStyle, totalLabelStyle);
 
         sheet.createRow(row++);
         row = addSimTituloBloco(sheet, row, "IMPOSTO PAGO", sectionHeaderStyle);
         row = addSimImpostoPagoLinhas(sheet, row, data, subLabelStyle, valueStyle);
-        row = addSimDestaqueRow(sheet, row, "Total do imposto pago", data.getImpostoPagoTotal(),
-                totalStyle, totalLabelStyle);
+        BigDecimal totalPago = calc != null
+                ? calc.totalImpostoPago()
+                : IrpfResultadoPorDestinoCalculator.somarImpostoPagoLinhas(data);
+        row = addSimDestaqueRow(sheet, row, "Total do imposto pago", totalPago, totalStyle, totalLabelStyle);
 
-        row = addSimDestaqueRow(sheet, row, "IMPOSTO A RESTITUIR", nvl(data.getImpostoRestituir()),
-                totalStyle, totalLabelStyle);
-        row = addSimDestaqueRow(sheet, row, "SALDO IMPOSTO A PAGAR", nvl(data.getSaldoImpostoPagar()),
-                totalStyle, totalLabelStyle);
+        BigDecimal restituir = calc != null ? calc.impostoRestituir() : nvl(data.getImpostoRestituir());
+        BigDecimal saldo = calc != null ? calc.saldoImpostoPagar() : nvl(data.getSaldoImpostoPagar());
+        row = addSimDestaqueRow(sheet, row, "IMPOSTO A RESTITUIR", restituir, totalStyle, totalLabelStyle);
+        row = addSimDestaqueRow(sheet, row, "SALDO IMPOSTO A PAGAR", saldo, totalStyle, totalLabelStyle);
 
         sheet.createRow(row++);
         return row;
+    }
+
+    private IrpfResultadoPorDestinoCalculator.CalculoDestino calcularDestinoEntregue(
+            String ano,
+            IrpfDeclaracaoData original,
+            InformeRendimentosData informeRendimentos,
+            Map<String, java.util.List<br.com.verticelabs.pdfprocessor.domain.model.IrTabelaTributacao>> tabelasTributacao,
+            Map<String, IrParametrosAnuais> parametrosTributacao) {
+        var faixas = tabelasTributacao != null
+                ? tabelasTributacao.getOrDefault(ano, java.util.Collections.emptyList())
+                : java.util.Collections.<br.com.verticelabs.pdfprocessor.domain.model.IrTabelaTributacao>emptyList();
+        IrParametrosAnuais params = parametrosTributacao != null ? parametrosTributacao.get(ano) : null;
+        if (params == null || faixas.isEmpty()) {
+            return null;
+        }
+        try {
+            return resultadoPorDestinoCalculator.calcular(
+                    original,
+                    DestinoAjusteIrpf.DECLARACAO_ENTREGUE,
+                    BigDecimal.ZERO,
+                    faixas,
+                    params,
+                    informeRendimentos);
+        } catch (RuntimeException ex) {
+            log.warn("Falha ao recalcular declaração entregue ano {}: {}", ano, ex.toString());
+            return null;
+        }
     }
 
     /**
@@ -1461,13 +1542,27 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                 .add(nvl(data.getImpostoSobreLei14754()));
         row = addSimDestaqueRow(sheet, row, "Total do imposto devido", totalDevido, totalStyle, totalLabelStyle);
 
+        // Totais/resultado alinhados à tela de ajuste (soma de linhas + overrides + informe).
+        IrpfResultadoPorDestinoCalculator.CalculoDestino calcSim = null;
+        try {
+            calcSim = resultadoPorDestinoCalculator.calcular(
+                    data, DestinoAjusteIrpf.SIMULACAO, prevComplPlanilha,
+                    faixasTabela, paramsAno, informeRendimentos);
+        } catch (RuntimeException ex) {
+            log.warn("Falha ao recalcular simulação ano {}: {}", ano, ex.toString());
+        }
+
         sheet.createRow(row++);
         row = addSimTituloBloco(sheet, row,
                 "IMPOSTO PAGO — ESTUDO COM APROVEITAMENTO DAS CONTRIBUIÇÕES EXTRAS", sectionHeaderStyle);
         BigDecimal depositoJudicial = AjusteSimulacaoIrpf.impostoDepositoJudicialCivel(data);
-        row = addSimImpostoPagoLinhas(sheet, row, data, subLabelStyle, valueStyle, depositoJudicial);
-        BigDecimal totalPagoDirpf = AjusteSimulacaoIrpf.somarImpostoDepositoJudicialCivel(
-                calcularTotalImpostoPagoDeclaracao(data), data);
+        IrpfDeclaracaoData dataPago = calcSim != null ? calcSim.aplicada() : data;
+        row = addSimImpostoPagoLinhas(sheet, row, dataPago, subLabelStyle, valueStyle, depositoJudicial);
+        BigDecimal totalPagoDirpf = calcSim != null
+                ? IrpfResultadoPorDestinoCalculator.somarImpostoPagoLinhas(dataPago)
+                        .add(depositoJudicial != null ? depositoJudicial : BigDecimal.ZERO)
+                : AjusteSimulacaoIrpf.somarImpostoDepositoJudicialCivel(
+                        calcularTotalImpostoPagoDeclaracao(data), data);
         row = addSimDestaqueRow(sheet, row, "Total do imposto pago", totalPagoDirpf, totalStyle, totalLabelStyle);
 
         BigDecimal totalPago = totalPagoDirpf;
@@ -1482,8 +1577,9 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
         row = addSimTituloBloco(sheet, row,
                 "RESULTADO — ESTUDO COM APROVEITAMENTO DAS CONTRIBUIÇÕES EXTRAS", sectionHeaderStyle);
 
-        ExcelResumoGeralHelper.ResultadoBloco2Simulacao resultado =
-                resumoGeralHelper.calcularResultadoPositivoDeTotais(totalPago, totalDevido);
+        ExcelResumoGeralHelper.ResultadoBloco2Simulacao resultado = calcSim != null
+                ? calcSim.resultado()
+                : resumoGeralHelper.calcularResultadoPositivoDeTotais(totalPago, totalDevido);
         row = addSimDestaqueRow(sheet, row, "IMPOSTO A RESTITUIR", resultado.restituir(),
                 totalStyle, totalLabelStyle);
         row = addSimDestaqueRow(sheet, row, "SALDO DE IMPOSTO A PAGAR", resultado.saldoPagar(),
