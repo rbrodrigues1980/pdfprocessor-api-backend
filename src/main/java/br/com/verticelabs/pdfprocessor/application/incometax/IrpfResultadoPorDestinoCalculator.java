@@ -1,7 +1,9 @@
 package br.com.verticelabs.pdfprocessor.application.incometax;
 
+import br.com.verticelabs.pdfprocessor.application.tributacao.IrCalculoProgressivoService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrSimuladorMotorService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.ModeloTributacaoResultDTO;
+import br.com.verticelabs.pdfprocessor.application.tributacao.dto.ResultadoCalculoIrpfDTO;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.SimuladorIrpfRequest;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.SimuladorIrpfResponse;
 import br.com.verticelabs.pdfprocessor.domain.model.CampoAjusteIrpf;
@@ -31,11 +33,25 @@ import java.util.List;
 public class IrpfResultadoPorDestinoCalculator {
 
     private static final RoundingMode RM = RoundingMode.HALF_UP;
+    /** Truncamento SERPRO/Excel no Imposto I após incentivo. */
+    private static final RoundingMode RM_IMPOSTO = RoundingMode.DOWN;
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
     private final IrSimuladorMotorService simuladorMotorService;
+    private final IrCalculoProgressivoService calculoProgressivoService;
     private final ExcelIrpfSimulacaoMapper excelIrpfSimulacaoMapper;
     private final ExcelIrpfDeducoesResumoHelper deducoesResumoHelper;
+
+    /**
+     * Imposto (e derivados) alinhados à base de cálculo exibida (helper de deduções).
+     */
+    public record ImpostoSobreBase(
+            BigDecimal impostoDevido,
+            BigDecimal deducaoIncentivo,
+            BigDecimal impostoDevidoI,
+            BigDecimal impostoDevidoII,
+            BigDecimal aliquotaEfetiva) {
+    }
 
     /**
      * Snapshot recalculado de um destino (linhas efetivas + totais de imposto/resultado).
@@ -122,16 +138,12 @@ public class IrpfResultadoPorDestinoCalculator {
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
                 .subtract(nvl(deducoes.getTotalDeducoes())).max(ZERO).setScale(2, RM);
-        BigDecimal imposto = modelo.getImpostoDevidoAposReducao();
-        BigDecimal incentivo = nvl(modelo.getDeducoesEspeciais());
-        BigDecimal impostoI = modelo.getImpostoDevidoFinal();
+        ImpostoSobreBase impostoSobreBase = reconciliarImpostoSobreBase(
+                base, modelo, req, faixasSafe, params);
         BigDecimal credito = nvl(modelo.getCreditoInssDomestico());
-        BigDecimal impostoII = modelo.getImpostoDevidoII() != null
-                ? modelo.getImpostoDevidoII()
-                : impostoI;
         BigDecimal rra = nvl(aplicada.getImpostoSobreRRA());
         BigDecimal lei = nvl(aplicada.getImpostoSobreLei14754());
-        BigDecimal totalDevido = nvl(impostoII).add(rra).add(lei).setScale(2, RM);
+        BigDecimal totalDevido = nvl(impostoSobreBase.impostoDevidoII()).add(rra).add(lei).setScale(2, RM);
 
         BigDecimal totalPago = somarImpostoPagoLinhas(aplicada);
         BigDecimal deposito = AjusteManualIrpfResolver.override(
@@ -153,18 +165,70 @@ public class IrpfResultadoPorDestinoCalculator {
                 aplicada,
                 deducoes,
                 base,
-                imposto,
-                incentivo,
-                impostoI,
+                impostoSobreBase.impostoDevido(),
+                impostoSobreBase.deducaoIncentivo(),
+                impostoSobreBase.impostoDevidoI(),
                 credito,
-                impostoII,
+                impostoSobreBase.impostoDevidoII(),
                 rra,
                 lei,
-                modelo.getAliquotaEfetiva(),
+                impostoSobreBase.aliquotaEfetiva(),
                 totalDevido,
                 totalPago,
                 resultado.restituir(),
                 resultado.saldoPagar());
+    }
+
+    /**
+     * Quando a base exibida (rendimentos − deduções do helper) diverge da base interna do motor,
+     * recalcula imposto na tabela progressiva sobre a base exibida — mesmo reconcile do Excel.
+     */
+    public ImpostoSobreBase reconciliarImpostoSobreBase(
+            BigDecimal baseExibida,
+            ModeloTributacaoResultDTO modelo,
+            SimuladorIrpfRequest req,
+            List<IrTabelaTributacao> faixas,
+            IrParametrosAnuais params) {
+
+        BigDecimal base = nvl(baseExibida).setScale(2, RM);
+        BigDecimal credito = modelo != null ? nvl(modelo.getCreditoInssDomestico()) : ZERO;
+        BigDecimal baseMotor = modelo != null ? modelo.getBaseCalculo() : null;
+        boolean divergente = modelo == null
+                || baseMotor == null
+                || baseMotor.compareTo(base) != 0;
+
+        if (!divergente) {
+            BigDecimal impostoI = modelo.getImpostoDevidoFinal();
+            BigDecimal impostoII = modelo.getImpostoDevidoII() != null
+                    ? modelo.getImpostoDevidoII()
+                    : impostoI;
+            return new ImpostoSobreBase(
+                    modelo.getImpostoDevidoAposReducao(),
+                    nvl(modelo.getDeducoesEspeciais()),
+                    impostoI,
+                    impostoII,
+                    modelo.getAliquotaEfetiva());
+        }
+
+        BigDecimal imposto = ZERO.setScale(2, RM_IMPOSTO);
+        BigDecimal aliquota = ZERO.setScale(2, RM_IMPOSTO);
+        List<IrTabelaTributacao> faixasSafe = faixas != null ? faixas : List.of();
+        if (base.compareTo(ZERO) > 0 && !faixasSafe.isEmpty()) {
+            ResultadoCalculoIrpfDTO progressivo = calculoProgressivoService.calcular(
+                    faixasSafe, base, ZERO, ZERO, params);
+            imposto = nvl(progressivo.getImpostoDevido()).setScale(2, RM_IMPOSTO);
+            aliquota = nvl(progressivo.getAliquotaEfetiva()).setScale(2, RM_IMPOSTO);
+        }
+
+        BigDecimal incentivo = req != null
+                ? nvl(simuladorMotorService.calcularDoacoesEfetivas(imposto, req).totalEfetivo())
+                : ZERO;
+        BigDecimal impostoI = imposto.subtract(incentivo).max(ZERO).setScale(2, RM_IMPOSTO);
+        BigDecimal impostoII = credito.compareTo(ZERO) > 0
+                ? impostoI.subtract(credito).max(ZERO).setScale(2, RM_IMPOSTO)
+                : impostoI;
+
+        return new ImpostoSobreBase(imposto, incentivo, impostoI, impostoII, aliquota);
     }
 
     public static ExcelResumoGeralHelper.ResultadoBloco2Simulacao resultadoDeTotais(
