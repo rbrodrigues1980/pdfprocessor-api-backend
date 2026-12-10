@@ -28,10 +28,33 @@ public class ExcelIrpfDeducoesResumoHelper {
 
     /**
      * Monta deduções espelhando a declaração entregue (valores do PDF, sem motor/planilha).
+     * <p>
+     * SIMPLIFICADO: total = Desconto Simplificado do Resumo RFB (não soma deduções legais).
+     * COMPLETO: soma das deduções legais constantes na declaração.
      */
     public ExcelIrpfDeducoesResumoDTO montarConformeDeclaracao(IrpfDeclaracaoData data) {
-        BigDecimal rendimentos = nvl(data.getRendimentosTributaveisTotal());
+        BigDecimal rendimentos = nvl(data != null ? data.getRendimentosTributaveisTotal() : null);
         BigDecimal limite12 = rendimentos.multiply(PGBL_LIMITE_PCT).setScale(2, RM);
+
+        if (isSimplificado(data)) {
+            BigDecimal descontoSimplificado = nvl(data.getDescontoSimplificado()).setScale(2, RM);
+            return ExcelIrpfDeducoesResumoDTO.builder()
+                    .prevOficialPublica(BigDecimal.ZERO)
+                    .prevOficialRra(BigDecimal.ZERO)
+                    .prevComplementarPrivadaEfetiva(BigDecimal.ZERO)
+                    .prevComplementarPlanilhaBruta(BigDecimal.ZERO)
+                    .dependentes(BigDecimal.ZERO)
+                    .despesasInstrucao(BigDecimal.ZERO)
+                    .despesasMedicas(BigDecimal.ZERO)
+                    .pensaoJudicial(BigDecimal.ZERO)
+                    .pensaoEscritura(BigDecimal.ZERO)
+                    .pensaoJudicialRra(BigDecimal.ZERO)
+                    .livroCaixa(BigDecimal.ZERO)
+                    .totalDeducoes(descontoSimplificado)
+                    .inssDomesticoCredito(BigDecimal.ZERO)
+                    .limite12PctRendimentos(limite12)
+                    .build();
+        }
 
         BigDecimal prevOficial = IrpfPrevidenciaOficialResolver.resolver(data);
         BigDecimal prevOficialRra = nvl(data.getContribuicaoPrevidenciaOficialRra());
@@ -72,6 +95,14 @@ public class ExcelIrpfDeducoesResumoHelper {
                 .inssDomesticoCredito(BigDecimal.ZERO)
                 .limite12PctRendimentos(limite12)
                 .build();
+    }
+
+    /** Qualquer cadastro com tributação Simplificada (Resumo RFB). */
+    public static boolean isSimplificado(IrpfDeclaracaoData data) {
+        if (data == null || data.getTipoTributacao() == null) {
+            return false;
+        }
+        return data.getTipoTributacao().toUpperCase().contains("SIMPLIFICADO");
     }
 
     public ExcelIrpfDeducoesResumoDTO montar(

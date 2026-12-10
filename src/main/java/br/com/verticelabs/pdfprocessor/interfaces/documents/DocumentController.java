@@ -346,7 +346,7 @@ public class DocumentController {
                                         log.debug("✓ Documento validado para reprocessamento: {} - Status atual: {}", id,
                                                         document.getStatus());
 
-                                        return documentProcessUseCase.processDocument(id)
+                                        return documentProcessUseCase.reprocessDocument(id)
                                                         .map(processResponse -> {
                                                                 ReprocessResponse response = ReprocessResponse.builder()
                                                                                 .documentId(id)

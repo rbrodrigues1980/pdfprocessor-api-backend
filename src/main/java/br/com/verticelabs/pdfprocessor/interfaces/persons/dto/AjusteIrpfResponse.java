@@ -18,6 +18,8 @@ public class AjusteIrpfResponse {
     private List<DeclaracaoAno> declaracoes;
     private String anoCalendario;
     private String exercicio;
+    /** SIMPLIFICADO ou COMPLETO — controla exibição do Desconto Simplificado na tela. */
+    private String tipoTributacao;
     private String destino;
     private List<AjusteIrpfCampoDto> campos;
 

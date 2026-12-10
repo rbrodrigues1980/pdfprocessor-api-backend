@@ -236,7 +236,11 @@ public class AjusteIrpfUseCase {
         }
 
         SimuladorIrpfResponse response = simuladorMotorService.simular(req, faixas, params);
-        ModeloTributacaoResultDTO modelo = response.getModeloCompleto();
+        boolean entregueSimplificado = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
+                && ExcelIrpfDeducoesResumoHelper.isSimplificado(aplicada);
+        ModeloTributacaoResultDTO modelo = entregueSimplificado && response.getModeloSimplificado() != null
+                ? response.getModeloSimplificado()
+                : response.getModeloCompleto();
 
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
                 ? deducoesResumoHelper.montarConformeDeclaracao(aplicada)
@@ -253,10 +257,15 @@ public class AjusteIrpfUseCase {
         out.put(CampoAjusteIrpf.PENSAO_ESCRITURA, deducoes.getPensaoEscritura());
         out.put(CampoAjusteIrpf.PENSAO_JUDICIAL_RRA, deducoes.getPensaoJudicialRra());
         out.put(CampoAjusteIrpf.LIVRO_CAIXA, deducoes.getLivroCaixa());
+        out.put(CampoAjusteIrpf.DESCONTO_SIMPLIFICADO, nvl(aplicada.getDescontoSimplificado()));
         out.put(CampoAjusteIrpf.TOTAL_DEDUCOES, deducoes.getTotalDeducoes());
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
                 .subtract(nvl(deducoes.getTotalDeducoes())).max(BigDecimal.ZERO).setScale(2, RM);
+        if (entregueSimplificado) {
+            base = nvl(aplicada.getRendimentosTributaveisTotal())
+                    .subtract(nvl(aplicada.getDescontoSimplificado())).max(BigDecimal.ZERO).setScale(2, RM);
+        }
         ImpostoSobreBase impostoSobreBase = resultadoPorDestinoCalculator.reconciliarImpostoSobreBase(
                 base, modelo, req, faixas, params);
         BigDecimal credito = nvl(modelo.getCreditoInssDomestico());
@@ -342,6 +351,7 @@ public class AjusteIrpfUseCase {
                 .declaracoes(anos)
                 .anoCalendario(ano)
                 .exercicio(exercicio)
+                .tipoTributacao(original != null ? original.getTipoTributacao() : null)
                 .destino(destino.name())
                 .campos(campos)
                 .build();

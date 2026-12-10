@@ -112,37 +112,72 @@ public class DocumentProcessUseCase {
                                 "Documento já foi processado. Status atual: " + document.getStatus()));
                     }
 
-                    // Atualizar status para PROCESSING
-                    document.setStatus(DocumentStatus.PROCESSING);
-                    return documentRepository.save(document)
-                            .flatMap(savedDoc -> {
-                                log.info("Status atualizado para PROCESSING. Iniciando processamento...");
-                                // Retornar resposta imediata
-                                ProcessDocumentResponse immediateResponse = ProcessDocumentResponse.builder()
-                                        .documentId(documentId)
-                                        .status(DocumentStatus.PROCESSING)
-                                        .message("Processamento iniciado.")
-                                        .build();
+                    return iniciarProcessamentoAsync(document);
+                });
+    }
 
-                                // Processar em background
-                                processDocumentAsync(savedDoc)
-                                        .subscribe(
-                                                result -> log.info("Processamento concluído com sucesso. Entries: {}",
-                                                        result),
-                                                error -> {
-                                                    log.error("Erro no processamento assíncrono", error);
-                                                    // Atualizar status para ERROR
-                                                    documentRepository.findById(documentId)
-                                                            .flatMap(doc -> {
-                                                                doc.setStatus(DocumentStatus.ERROR);
-                                                                doc.setErro(error.getMessage());
-                                                                return documentRepository.save(doc);
-                                                            })
-                                                            .subscribe();
-                                                });
+    /**
+     * Reextrai PDF já salvo no GridFS (PROCESSED ou ERROR), sem re-upload.
+     * Limpa entries antigas, volta a PENDING e reusa o pipeline de processamento.
+     * Ajustes manuais IRPF são preservados em {@code processIncomeTaxDocumentEntries}.
+     */
+    public Mono<ProcessDocumentResponse> reprocessDocument(String documentId) {
+        log.info("=== INÍCIO DO REPROCESSAMENTO ===");
+        log.info("DocumentId: {}", documentId);
 
-                                return Mono.just(immediateResponse);
-                            });
+        return documentRepository.findById(documentId)
+                .switchIfEmpty(Mono.error(new IllegalArgumentException("Documento não encontrado: " + documentId)))
+                .flatMap(document -> {
+                    DocumentStatus status = document.getStatus();
+                    if (status == DocumentStatus.PENDING || status == DocumentStatus.PROCESSING) {
+                        return Mono.error(new IllegalStateException(
+                                "Documento não pode ser reprocessado no status atual: " + status));
+                    }
+                    if (document.getOriginalFileId() == null || document.getOriginalFileId().isBlank()) {
+                        return Mono.error(new IllegalStateException(
+                                "Documento sem arquivo no GridFS; não é possível reprocessar sem re-upload."));
+                    }
+
+                    log.info("Reprocessando documento {} (status atual {}). Limpando entries...",
+                            documentId, status);
+                    document.setStatus(DocumentStatus.PENDING);
+                    document.setErro(null);
+                    document.setTotalEntries(null);
+                    // Mantém irpfData até a reextração para preservar ajustesManuais.
+                    return entryRepository.deleteByDocumentoId(documentId)
+                            .then(documentRepository.save(document))
+                            .flatMap(this::iniciarProcessamentoAsync);
+                });
+    }
+
+    private Mono<ProcessDocumentResponse> iniciarProcessamentoAsync(PayrollDocument document) {
+        String documentId = document.getId();
+        document.setStatus(DocumentStatus.PROCESSING);
+        return documentRepository.save(document)
+                .flatMap(savedDoc -> {
+                    log.info("Status atualizado para PROCESSING. Iniciando processamento...");
+                    ProcessDocumentResponse immediateResponse = ProcessDocumentResponse.builder()
+                            .documentId(documentId)
+                            .status(DocumentStatus.PROCESSING)
+                            .message("Processamento iniciado.")
+                            .build();
+
+                    processDocumentAsync(savedDoc)
+                            .subscribe(
+                                    result -> log.info("Processamento concluído com sucesso. Entries: {}",
+                                            result),
+                                    error -> {
+                                        log.error("Erro no processamento assíncrono", error);
+                                        documentRepository.findById(documentId)
+                                                .flatMap(doc -> {
+                                                    doc.setStatus(DocumentStatus.ERROR);
+                                                    doc.setErro(error.getMessage());
+                                                    return documentRepository.save(doc);
+                                                })
+                                                .subscribe();
+                                    });
+
+                    return Mono.just(immediateResponse);
                 });
     }
 
