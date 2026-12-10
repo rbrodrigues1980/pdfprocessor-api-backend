@@ -130,7 +130,14 @@ public class IrpfResultadoPorDestinoCalculator {
 
         List<IrTabelaTributacao> faixasSafe = faixas != null ? faixas : List.of();
         SimuladorIrpfResponse response = simuladorMotorService.simular(req, faixasSafe, params);
-        ModeloTributacaoResultDTO modelo = response.getModeloCompleto();
+
+        // ENTREGUE Simplificado: espelha Resumo RFB (Desconto Simplificado).
+        // SIMULAÇÃO / ENTREGUE Completo: modelo Completo + deduções legais / planilha.
+        boolean entregueSimplificado = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
+                && ExcelIrpfDeducoesResumoHelper.isSimplificado(aplicada);
+        ModeloTributacaoResultDTO modelo = entregueSimplificado && response.getModeloSimplificado() != null
+                ? response.getModeloSimplificado()
+                : response.getModeloCompleto();
 
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
                 ? deducoesResumoHelper.montarConformeDeclaracao(aplicada)
@@ -138,6 +145,11 @@ public class IrpfResultadoPorDestinoCalculator {
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
                 .subtract(nvl(deducoes.getTotalDeducoes())).max(ZERO).setScale(2, RM);
+        if (entregueSimplificado) {
+            // Defesa: base = rendimentos − Desconto Simplificado do próprio documento.
+            base = nvl(aplicada.getRendimentosTributaveisTotal())
+                    .subtract(nvl(aplicada.getDescontoSimplificado())).max(ZERO).setScale(2, RM);
+        }
         ImpostoSobreBase impostoSobreBase = reconciliarImpostoSobreBase(
                 base, modelo, req, faixasSafe, params);
         BigDecimal credito = nvl(modelo.getCreditoInssDomestico());

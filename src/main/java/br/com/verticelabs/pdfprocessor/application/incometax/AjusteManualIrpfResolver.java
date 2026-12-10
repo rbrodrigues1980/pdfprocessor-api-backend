@@ -125,6 +125,8 @@ public final class AjusteManualIrpfResolver {
                 .pensaoAlimenticiaJudicialRra(efetivo(ov, CampoAjusteIrpf.PENSAO_JUDICIAL_RRA,
                         original.getPensaoAlimenticiaJudicialRra()))
                 .livroCaixa(efetivo(ov, CampoAjusteIrpf.LIVRO_CAIXA, original.getLivroCaixa()))
+                .descontoSimplificado(efetivo(ov, CampoAjusteIrpf.DESCONTO_SIMPLIFICADO,
+                        original.getDescontoSimplificado()))
                 .deducaoIncentivo(efetivo(ov, CampoAjusteIrpf.DEDUCAO_INCENTIVO,
                         original.getDeducaoIncentivo()))
                 .contribuicaoPatronalPrevidenciaSocial(efetivo(ov, CampoAjusteIrpf.PREV_EMPREGADOR_DOMESTICO,
@@ -235,6 +237,7 @@ public final class AjusteManualIrpfResolver {
             case PENSAO_ESCRITURA -> data.getPensaoAlimenticiaEscrituraPublica();
             case PENSAO_JUDICIAL_RRA -> data.getPensaoAlimenticiaJudicialRra();
             case LIVRO_CAIXA -> data.getLivroCaixa();
+            case DESCONTO_SIMPLIFICADO -> data.getDescontoSimplificado();
             case TOTAL_DEDUCOES -> data.getDeducoesTotal();
             case BASE_CALCULO -> data.getBaseCalculoImposto();
             case IMPOSTO_DEVIDO -> data.getImpostoDevido();

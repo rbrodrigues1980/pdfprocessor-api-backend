@@ -36,6 +36,7 @@ public enum CampoAjusteIrpf {
     PENSAO_JUDICIAL_RRA(AreaCampoAjusteIrpf.DEDUCOES,
             "Pensão alimentícia judicial (Rendimentos recebidos acumuladamente)", true),
     LIVRO_CAIXA(AreaCampoAjusteIrpf.DEDUCOES, "Livro caixa", true),
+    DESCONTO_SIMPLIFICADO(AreaCampoAjusteIrpf.DEDUCOES, "Desconto simplificado", true),
     TOTAL_DEDUCOES(AreaCampoAjusteIrpf.DEDUCOES, "TOTAL DE DEDUÇÕES", false),
 
     BASE_CALCULO(AreaCampoAjusteIrpf.IMPOSTO_DEVIDO, "Base de cálculo do Imposto", false),
