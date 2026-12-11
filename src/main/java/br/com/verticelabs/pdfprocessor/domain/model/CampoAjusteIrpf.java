@@ -19,6 +19,10 @@ public enum CampoAjusteIrpf {
             "Recebidos acumuladamente pelos dependentes", true),
     RESULTADO_ATIVIDADE_RURAL(AreaCampoAjusteIrpf.RENDIMENTOS_TRIBUTAVEIS,
             "Resultado tributável da Atividade Rural", true),
+    /** Só Simulação: soma no TOTAL tributável; UI oculta no Entregue. */
+    RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO(AreaCampoAjusteIrpf.RENDIMENTOS_TRIBUTAVEIS,
+            "Rendimentos com Exigibilidade Suspensa e IR Depositado Judicialmente/deduzido na Declaração de Ajuste Anual",
+            true),
     TOTAL_RENDIMENTOS(AreaCampoAjusteIrpf.RENDIMENTOS_TRIBUTAVEIS,
             "TOTAL DE RENDIMENTOS TRIBUTÁVEIS", false),
 

@@ -93,9 +93,15 @@ public final class AjusteManualIrpfResolver {
                 original.getRendimentosAcumuladosDependentes());
         BigDecimal rural = efetivo(ov, CampoAjusteIrpf.RESULTADO_ATIVIDADE_RURAL,
                 original.getResultadoAtividadeRural());
+        // Exigibilidade suspensa / depósito judicial: só entra no total da Simulação.
+        BigDecimal exigSuspensaDeposito = destino == DestinoAjusteIrpf.SIMULACAO
+                ? efetivo(ov, CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO, BigDecimal.ZERO)
+                : BigDecimal.ZERO;
 
         BigDecimal totalRend = nvl(pjTitular).add(nvl(pjDep)).add(nvl(pfTitular)).add(nvl(pfDep))
-                .add(nvl(acumTitular)).add(nvl(acumDep)).add(nvl(rural)).setScale(2, RM);
+                .add(nvl(acumTitular)).add(nvl(acumDep)).add(nvl(rural))
+                .add(nvl(exigSuspensaDeposito))
+                .setScale(2, RM);
 
         b.rendimentosTributaveisTitularPJ(pjTitular)
                 .rendimentosTributaveisDependentesPJ(pjDep)
@@ -226,6 +232,7 @@ public final class AjusteManualIrpfResolver {
             case RENDIMENTOS_ACUMULADOS_TITULAR -> data.getRendimentosAcumuladosTitular();
             case RENDIMENTOS_ACUMULADOS_DEPENDENTES -> data.getRendimentosAcumuladosDependentes();
             case RESULTADO_ATIVIDADE_RURAL -> data.getResultadoAtividadeRural();
+            case RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO -> BigDecimal.ZERO;
             case TOTAL_RENDIMENTOS -> data.getRendimentosTributaveisTotal();
             case PREV_OFICIAL_PUBLICA -> data.getContribuicaoPrevidenciaOficialResumo();
             case PREV_OFICIAL_RRA -> data.getContribuicaoPrevidenciaOficialRra();

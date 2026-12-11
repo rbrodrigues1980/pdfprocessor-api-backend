@@ -92,6 +92,10 @@ public class AjusteIrpfUseCase {
                 .flatMap(person -> declaracoesDoAno(person, ano)
                         .flatMap(docs -> {
                             Map<CampoAjusteIrpf, BigDecimal> campos = parseCampos(request.getCampos());
+                            // Campo exclusivo da Simulação — não persiste no Entregue.
+                            if (destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE) {
+                                campos.remove(CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO);
+                            }
                             for (PayrollDocument doc : docs) {
                                 IrpfDeclaracaoData data = doc.getIrpfData();
                                 AjusteManualIrpfResolver.migrarLegado(data);
@@ -247,6 +251,13 @@ public class AjusteIrpfUseCase {
                 : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params);
 
         out.put(CampoAjusteIrpf.TOTAL_RENDIMENTOS, nvl(aplicada.getRendimentosTributaveisTotal()));
+        // Só Simulação: valor efetivo do campo manual (base = 0).
+        if (destino == DestinoAjusteIrpf.SIMULACAO) {
+            out.put(
+                    CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO,
+                    nvl(AjusteManualIrpfResolver.override(
+                            comOverrides, destino, CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO)));
+        }
         out.put(CampoAjusteIrpf.PREV_OFICIAL_PUBLICA, deducoes.getPrevOficialPublica());
         out.put(CampoAjusteIrpf.PREV_OFICIAL_RRA, deducoes.getPrevOficialRra());
         out.put(CampoAjusteIrpf.PREV_COMPLEMENTAR, deducoes.getPrevComplementarPrivadaEfetiva());

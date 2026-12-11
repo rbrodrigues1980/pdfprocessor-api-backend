@@ -89,4 +89,25 @@ class AjusteManualIrpfResolverTest {
         assertThrows(IllegalArgumentException.class,
                 () -> AjusteManualIrpfResolver.salvarLote(data, DestinoAjusteIrpf.SIMULACAO, campos));
     }
+
+    @Test
+    @DisplayName("Exig. suspensa soma no TOTAL só na Simulação")
+    void exigSuspensaSomaSoNaSimulacao() {
+        IrpfDeclaracaoData data = IrpfDeclaracaoData.builder()
+                .rendimentosTributaveisTitularPJ(new BigDecimal("100000.00"))
+                .rendimentosTributaveisTotal(new BigDecimal("100000.00"))
+                .build();
+
+        Map<CampoAjusteIrpf, BigDecimal> campos = new EnumMap<>(CampoAjusteIrpf.class);
+        campos.put(CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO, new BigDecimal("15000.00"));
+        AjusteManualIrpfResolver.salvarLote(data, DestinoAjusteIrpf.SIMULACAO, campos);
+
+        IrpfDeclaracaoData simulacao = AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.SIMULACAO);
+        IrpfDeclaracaoData entregue = AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.DECLARACAO_ENTREGUE);
+
+        assertEquals(new BigDecimal("115000.00"), simulacao.getRendimentosTributaveisTotal());
+        assertEquals(new BigDecimal("100000.00"), entregue.getRendimentosTributaveisTotal());
+        assertEquals(BigDecimal.ZERO,
+                AjusteManualIrpfResolver.lerOriginal(data, CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO));
+    }
 }
