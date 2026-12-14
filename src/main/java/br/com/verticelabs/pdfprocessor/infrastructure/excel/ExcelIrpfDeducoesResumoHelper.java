@@ -5,6 +5,7 @@ import br.com.verticelabs.pdfprocessor.application.tributacao.IrPagamentosDeduca
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrSimuladorMotorService;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.DeducoesPagamentosDTO;
 import br.com.verticelabs.pdfprocessor.application.tributacao.dto.SimuladorIrpfRequest;
+import br.com.verticelabs.pdfprocessor.domain.model.CampoAjusteIrpf;
 import br.com.verticelabs.pdfprocessor.domain.model.IrParametrosAnuais;
 import br.com.verticelabs.pdfprocessor.domain.model.IrpfDeclaracaoData;
 import lombok.RequiredArgsConstructor;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Map;
 
 /**
  * Monta valores da seção DEDUÇÕES (labels RESUMO IRPF) para simulação Completa com planilha.
@@ -33,10 +35,19 @@ public class ExcelIrpfDeducoesResumoHelper {
      * COMPLETO: soma das deduções legais constantes na declaração.
      */
     public ExcelIrpfDeducoesResumoDTO montarConformeDeclaracao(IrpfDeclaracaoData data) {
+        return montarConformeDeclaracao(data, false);
+    }
+
+    /**
+     * @param forcarDeducoesLegais quando true (ex.: Simplificado com override de dedução legal),
+     *                             publica e soma as linhas legais efetivas em vez do atalho DS.
+     */
+    public ExcelIrpfDeducoesResumoDTO montarConformeDeclaracao(
+            IrpfDeclaracaoData data, boolean forcarDeducoesLegais) {
         BigDecimal rendimentos = nvl(data != null ? data.getRendimentosTributaveisTotal() : null);
         BigDecimal limite12 = rendimentos.multiply(PGBL_LIMITE_PCT).setScale(2, RM);
 
-        if (isSimplificado(data)) {
+        if (isSimplificado(data) && !forcarDeducoesLegais) {
             BigDecimal descontoSimplificado = nvl(data.getDescontoSimplificado()).setScale(2, RM);
             return ExcelIrpfDeducoesResumoDTO.builder()
                     .prevOficialPublica(BigDecimal.ZERO)
@@ -110,6 +121,19 @@ public class ExcelIrpfDeducoesResumoHelper {
             SimuladorIrpfRequest request,
             BigDecimal prevComplementarPlanilha,
             IrParametrosAnuais params) {
+        return montar(data, request, prevComplementarPlanilha, params, null);
+    }
+
+    /**
+     * @param overrides quando informado, cada dedução legal com override prevalece sobre
+     *                  agregação/request (médicas, pensões, etc.) e entra no total.
+     */
+    public ExcelIrpfDeducoesResumoDTO montar(
+            IrpfDeclaracaoData data,
+            SimuladorIrpfRequest request,
+            BigDecimal prevComplementarPlanilha,
+            IrParametrosAnuais params,
+            Map<CampoAjusteIrpf, BigDecimal> overrides) {
 
         BigDecimal rendimentos = nvl(data.getRendimentosTributaveisTotal());
         BigDecimal limite12 = rendimentos.multiply(PGBL_LIMITE_PCT).setScale(2, RM);
@@ -143,6 +167,23 @@ public class ExcelIrpfDeducoesResumoHelper {
         BigDecimal livroCaixa = nvl(data.getLivroCaixa());
         BigDecimal inssCredito = motorService.calcularInssDomesticoCredito(request, params);
 
+        // Overrides digitados prevalecem sobre agregação/request (ex.: médicas menores que o granular).
+        if (overrides != null) {
+            prevOficial = overrideOu(overrides, CampoAjusteIrpf.PREV_OFICIAL_PUBLICA, prevOficial);
+            prevOficialRra = overrideOu(overrides, CampoAjusteIrpf.PREV_OFICIAL_RRA, prevOficialRra);
+            if (overrides.get(CampoAjusteIrpf.PREV_COMPLEMENTAR) != null) {
+                prevComplBruta = overrides.get(CampoAjusteIrpf.PREV_COMPLEMENTAR);
+                prevComplEfetiva = prevComplBruta.setScale(2, RM);
+            }
+            dependentes = overrideOu(overrides, CampoAjusteIrpf.DEDUCAO_DEPENDENTES, dependentes);
+            instrucao = overrideOu(overrides, CampoAjusteIrpf.DESPESAS_INSTRUCAO, instrucao);
+            medicas = overrideOu(overrides, CampoAjusteIrpf.DESPESAS_MEDICAS, medicas);
+            pensaoJudicial = overrideOu(overrides, CampoAjusteIrpf.PENSAO_JUDICIAL, pensaoJudicial);
+            pensaoEscritura = overrideOu(overrides, CampoAjusteIrpf.PENSAO_ESCRITURA, pensaoEscritura);
+            pensaoJudicialRra = overrideOu(overrides, CampoAjusteIrpf.PENSAO_JUDICIAL_RRA, pensaoJudicialRra);
+            livroCaixa = overrideOu(overrides, CampoAjusteIrpf.LIVRO_CAIXA, livroCaixa);
+        }
+
         BigDecimal total = prevOficial
                 .add(prevOficialRra)
                 .add(prevComplEfetiva)
@@ -171,6 +212,12 @@ public class ExcelIrpfDeducoesResumoHelper {
                 .inssDomesticoCredito(inssCredito)
                 .limite12PctRendimentos(limite12)
                 .build();
+    }
+
+    private static BigDecimal overrideOu(
+            Map<CampoAjusteIrpf, BigDecimal> overrides, CampoAjusteIrpf campo, BigDecimal atual) {
+        BigDecimal ov = overrides.get(campo);
+        return ov != null ? ov.setScale(2, RM) : atual;
     }
 
     private BigDecimal resolverDependentes(
