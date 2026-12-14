@@ -119,7 +119,7 @@ public class ExcelIrpfDeducoesResumoHelper {
                 : IrpfPrevidenciaOficialResolver.resolver(data);
         BigDecimal prevOficialRra = data.getAjusteSimulacaoPrevOficialRra() != null
                 ? data.getAjusteSimulacaoPrevOficialRra()
-                : BigDecimal.ZERO;
+                : nvl(data.getContribuicaoPrevidenciaOficialRra());
         BigDecimal prevComplBruta;
         BigDecimal prevComplEfetiva;
         if (data.getAjusteSimulacaoPrevComplementar() != null) {
@@ -139,6 +139,8 @@ public class ExcelIrpfDeducoesResumoHelper {
         DeducoesPagamentosDTO agg = pagamentosAggregator.aggregate(data.getPagamentosEfetuados(), data);
         BigDecimal pensaoJudicial = resolverPensaoJudicial(data, agg);
         BigDecimal pensaoEscritura = resolverPensaoEscritura(data, agg);
+        BigDecimal pensaoJudicialRra = nvl(data.getPensaoAlimenticiaJudicialRra());
+        BigDecimal livroCaixa = nvl(data.getLivroCaixa());
         BigDecimal inssCredito = motorService.calcularInssDomesticoCredito(request, params);
 
         BigDecimal total = prevOficial
@@ -149,6 +151,8 @@ public class ExcelIrpfDeducoesResumoHelper {
                 .add(medicas)
                 .add(pensaoJudicial)
                 .add(pensaoEscritura)
+                .add(pensaoJudicialRra)
+                .add(livroCaixa)
                 .setScale(2, RM);
 
         return ExcelIrpfDeducoesResumoDTO.builder()
@@ -161,8 +165,8 @@ public class ExcelIrpfDeducoesResumoHelper {
                 .despesasMedicas(medicas)
                 .pensaoJudicial(pensaoJudicial)
                 .pensaoEscritura(pensaoEscritura)
-                .pensaoJudicialRra(BigDecimal.ZERO)
-                .livroCaixa(BigDecimal.ZERO)
+                .pensaoJudicialRra(pensaoJudicialRra)
+                .livroCaixa(livroCaixa)
                 .totalDeducoes(total)
                 .inssDomesticoCredito(inssCredito)
                 .limite12PctRendimentos(limite12)

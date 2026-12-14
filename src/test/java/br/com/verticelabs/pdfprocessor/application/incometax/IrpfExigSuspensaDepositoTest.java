@@ -70,6 +70,84 @@ class IrpfExigSuspensaDepositoTest {
     }
 
     @Test
+    @DisplayName("Sandra 2020: 12% sobe ao incluir exig. suspensa ou ao aumentar o rendimento de PJ")
+    void sandra2020TetoAcompanhaRendimento() {
+        BigDecimal pj = new BigDecimal("183927.07");
+        BigDecimal exig = new BigDecimal("35881.53");
+        BigDecimal planilhaBruta = new BigDecimal("40000.00");
+
+        IrpfDeclaracaoData data = IrpfDeclaracaoData.builder()
+                .rendimentosTributaveisTitularPJ(pj)
+                .rendimentosTributaveisTotal(pj)
+                .build();
+
+        IrpfDeclaracaoData base = AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.SIMULACAO);
+        SimuladorIrpfRequest reqBase = new SimuladorIrpfRequest();
+        reqBase.setPrevidenciaPrivada(planilhaBruta);
+        ExcelIrpfDeducoesResumoDTO semAcrescimo = deducoesHelper.montar(base, reqBase, planilhaBruta, null);
+        assertEquals(new BigDecimal("22071.25"), semAcrescimo.getPrevComplementarPrivadaEfetiva());
+
+        Map<CampoAjusteIrpf, BigDecimal> exigSuspensa = new EnumMap<>(CampoAjusteIrpf.class);
+        exigSuspensa.put(CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO, exig);
+        AjusteManualIrpfResolver.salvarLote(data, DestinoAjusteIrpf.SIMULACAO, exigSuspensa);
+        IrpfDeclaracaoData comExig = AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.SIMULACAO);
+        assertEquals(new BigDecimal("219808.60"), comExig.getRendimentosTributaveisTotal());
+
+        SimuladorIrpfRequest reqExig = new SimuladorIrpfRequest();
+        reqExig.setPrevidenciaPrivada(planilhaBruta);
+        ExcelIrpfDeducoesResumoDTO comTetoNovo = deducoesHelper.montar(comExig, reqExig, planilhaBruta, null);
+        assertEquals(new BigDecimal("26377.03"), comTetoNovo.getLimite12PctRendimentos());
+        assertEquals(new BigDecimal("26377.03"), comTetoNovo.getPrevComplementarPrivadaEfetiva());
+
+        IrpfDeclaracaoData soPj = IrpfDeclaracaoData.builder()
+                .rendimentosTributaveisTitularPJ(pj)
+                .rendimentosTributaveisTotal(pj)
+                .build();
+        Map<CampoAjusteIrpf, BigDecimal> pjMaior = new EnumMap<>(CampoAjusteIrpf.class);
+        pjMaior.put(CampoAjusteIrpf.RENDIMENTOS_PJ_TITULAR, pj.add(exig));
+        AjusteManualIrpfResolver.salvarLote(soPj, DestinoAjusteIrpf.SIMULACAO, pjMaior);
+        IrpfDeclaracaoData comPj = AjusteManualIrpfResolver.aplicar(soPj, DestinoAjusteIrpf.SIMULACAO);
+        SimuladorIrpfRequest reqPj = new SimuladorIrpfRequest();
+        reqPj.setPrevidenciaPrivada(planilhaBruta);
+        ExcelIrpfDeducoesResumoDTO prevPj = deducoesHelper.montar(comPj, reqPj, planilhaBruta, null);
+        assertEquals(new BigDecimal("26377.03"), prevPj.getPrevComplementarPrivadaEfetiva());
+    }
+
+    @Test
+    @DisplayName("Sandra 2020 regressão: sem exig. 22071,25; com exig. 26377,03")
+    void sandra2020RegressaoPrev12() {
+        BigDecimal pj = new BigDecimal("183927.07");
+        BigDecimal exig = new BigDecimal("35881.53");
+        BigDecimal planilhaBruta = new BigDecimal("40000.00");
+
+        IrpfDeclaracaoData data = IrpfDeclaracaoData.builder()
+                .rendimentosTributaveisTitularPJ(pj)
+                .rendimentosTributaveisTotal(pj)
+                .contribuicaoPrevidenciaOficialRra(new BigDecimal("10.00"))
+                .livroCaixa(new BigDecimal("5.00"))
+                .pensaoAlimenticiaJudicialRra(new BigDecimal("1.00"))
+                .build();
+
+        IrpfDeclaracaoData base = AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.SIMULACAO);
+        SimuladorIrpfRequest reqBase = new SimuladorIrpfRequest();
+        reqBase.setPrevidenciaPrivada(planilhaBruta);
+        ExcelIrpfDeducoesResumoDTO sem = deducoesHelper.montar(base, reqBase, planilhaBruta, null);
+        assertEquals(new BigDecimal("22071.25"), sem.getPrevComplementarPrivadaEfetiva());
+        assertEquals(new BigDecimal("10.00"), sem.getPrevOficialRra());
+        assertEquals(new BigDecimal("5.00"), sem.getLivroCaixa());
+        assertEquals(new BigDecimal("1.00"), sem.getPensaoJudicialRra());
+
+        Map<CampoAjusteIrpf, BigDecimal> campos = new EnumMap<>(CampoAjusteIrpf.class);
+        campos.put(CampoAjusteIrpf.RENDIMENTOS_EXIG_SUSPENSA_DEPOSITO, exig);
+        AjusteManualIrpfResolver.salvarLote(data, DestinoAjusteIrpf.SIMULACAO, campos);
+        IrpfDeclaracaoData comExig = AjusteManualIrpfResolver.aplicar(data, DestinoAjusteIrpf.SIMULACAO);
+        SimuladorIrpfRequest req = new SimuladorIrpfRequest();
+        req.setPrevidenciaPrivada(planilhaBruta);
+        ExcelIrpfDeducoesResumoDTO com = deducoesHelper.montar(comExig, req, planilhaBruta, null);
+        assertEquals(new BigDecimal("26377.03"), com.getPrevComplementarPrivadaEfetiva());
+    }
+
+    @Test
     @DisplayName("Com override PREV_COMPLEMENTAR: valor informado sem reapicar teto")
     void overridePrevSemTeto() {
         IrpfDeclaracaoData data = IrpfDeclaracaoData.builder()

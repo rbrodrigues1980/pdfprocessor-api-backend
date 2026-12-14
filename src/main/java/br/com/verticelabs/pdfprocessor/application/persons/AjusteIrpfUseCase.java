@@ -310,6 +310,34 @@ public class AjusteIrpfUseCase {
         return out;
     }
 
+    /**
+     * Vigente exibido no formulário.
+     * Campo editável com override próprio usa o valor digitado.
+     * Sem override próprio, usa o recálculo ({@code efetivoCalc}) para que mudar qualquer
+     * rendimento atualize total, teto de 12% da previdência complementar, base e imposto.
+     */
+    static BigDecimal valorEfetivoExibido(
+            CampoAjusteIrpf campo,
+            BigDecimal valorAjuste,
+            BigDecimal valorOriginal,
+            BigDecimal pdfOriginal,
+            Map<CampoAjusteIrpf, BigDecimal> baseCalc,
+            Map<CampoAjusteIrpf, BigDecimal> efetivoCalc) {
+        if (campo.isEditavel() && valorAjuste != null) {
+            return valorAjuste;
+        }
+        if (efetivoCalc != null && efetivoCalc.containsKey(campo)) {
+            return efetivoCalc.get(campo);
+        }
+        if (!campo.isEditavel() && baseCalc != null && baseCalc.containsKey(campo)) {
+            return baseCalc.get(campo);
+        }
+        if (campo.isEditavel()) {
+            return valorOriginal;
+        }
+        return pdfOriginal;
+    }
+
     private AjusteIrpfResponse montarResposta(
             Person person,
             List<AjusteIrpfResponse.DeclaracaoAno> anos,
@@ -331,16 +359,8 @@ public class AjusteIrpfUseCase {
                     ? baseCalc.get(campo)
                     : pdfOriginal;
 
-            BigDecimal valorEfetivo;
-            if (campo.isEditavel()) {
-                valorEfetivo = valorAjuste != null ? valorAjuste : valorOriginal;
-            } else if (efetivoCalc != null && efetivoCalc.containsKey(campo)) {
-                valorEfetivo = efetivoCalc.get(campo);
-            } else if (baseCalc != null && baseCalc.containsKey(campo)) {
-                valorEfetivo = baseCalc.get(campo);
-            } else {
-                valorEfetivo = pdfOriginal;
-            }
+            BigDecimal valorEfetivo = valorEfetivoExibido(
+                    campo, valorAjuste, valorOriginal, pdfOriginal, baseCalc, efetivoCalc);
 
             campos.add(AjusteIrpfCampoDto.builder()
                     .campo(campo.name())
