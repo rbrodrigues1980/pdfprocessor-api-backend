@@ -131,21 +131,25 @@ public class IrpfResultadoPorDestinoCalculator {
         List<IrTabelaTributacao> faixasSafe = faixas != null ? faixas : List.of();
         SimuladorIrpfResponse response = simuladorMotorService.simular(req, faixasSafe, params);
 
-        // ENTREGUE Simplificado: espelha Resumo RFB (Desconto Simplificado).
-        // SIMULAÇÃO / ENTREGUE Completo: modelo Completo + deduções legais / planilha.
+        // ENTREGUE Simplificado sem override legal: espelha Resumo RFB (Desconto Simplificado).
+        // Com override de dedução legal / SIMULAÇÃO / Completo: soma linhas efetivas.
         boolean entregueSimplificado = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
                 && ExcelIrpfDeducoesResumoHelper.isSimplificado(aplicada);
-        ModeloTributacaoResultDTO modelo = entregueSimplificado && response.getModeloSimplificado() != null
+        boolean forcarDeducoesLegais = entregueSimplificado
+                && AjusteManualIrpfResolver.temOverrideDeducaoLegal(original, destino);
+        boolean usarModeloSimplificado = entregueSimplificado && !forcarDeducoesLegais;
+        ModeloTributacaoResultDTO modelo = usarModeloSimplificado && response.getModeloSimplificado() != null
                 ? response.getModeloSimplificado()
                 : response.getModeloCompleto();
 
+        var ovMap = AjusteManualIrpfResolver.mapa(original, destino);
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
-                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada)
-                : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params);
+                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada, forcarDeducoesLegais)
+                : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params, ovMap);
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
                 .subtract(nvl(deducoes.getTotalDeducoes())).max(ZERO).setScale(2, RM);
-        if (entregueSimplificado) {
+        if (usarModeloSimplificado) {
             // Defesa: base = rendimentos − Desconto Simplificado do próprio documento.
             base = nvl(aplicada.getRendimentosTributaveisTotal())
                     .subtract(nvl(aplicada.getDescontoSimplificado())).max(ZERO).setScale(2, RM);

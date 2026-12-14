@@ -242,13 +242,17 @@ public class AjusteIrpfUseCase {
         SimuladorIrpfResponse response = simuladorMotorService.simular(req, faixas, params);
         boolean entregueSimplificado = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
                 && ExcelIrpfDeducoesResumoHelper.isSimplificado(aplicada);
-        ModeloTributacaoResultDTO modelo = entregueSimplificado && response.getModeloSimplificado() != null
+        boolean forcarDeducoesLegais = entregueSimplificado
+                && AjusteManualIrpfResolver.temOverrideDeducaoLegal(comOverrides, destino);
+        boolean usarModeloSimplificado = entregueSimplificado && !forcarDeducoesLegais;
+        ModeloTributacaoResultDTO modelo = usarModeloSimplificado && response.getModeloSimplificado() != null
                 ? response.getModeloSimplificado()
                 : response.getModeloCompleto();
 
+        Map<CampoAjusteIrpf, BigDecimal> ovMap = AjusteManualIrpfResolver.mapa(comOverrides, destino);
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
-                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada)
-                : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params);
+                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada, forcarDeducoesLegais)
+                : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params, ovMap);
 
         out.put(CampoAjusteIrpf.TOTAL_RENDIMENTOS, nvl(aplicada.getRendimentosTributaveisTotal()));
         // Só Simulação: valor efetivo do campo manual (base = 0).
@@ -273,7 +277,8 @@ public class AjusteIrpfUseCase {
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
                 .subtract(nvl(deducoes.getTotalDeducoes())).max(BigDecimal.ZERO).setScale(2, RM);
-        if (entregueSimplificado) {
+        if (usarModeloSimplificado) {
+            // Espelho RFB: base = rendimentos − Desconto Simplificado.
             base = nvl(aplicada.getRendimentosTributaveisTotal())
                     .subtract(nvl(aplicada.getDescontoSimplificado())).max(BigDecimal.ZERO).setScale(2, RM);
         }

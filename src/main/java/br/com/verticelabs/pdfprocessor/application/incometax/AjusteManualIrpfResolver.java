@@ -20,7 +20,38 @@ public final class AjusteManualIrpfResolver {
 
     private static final RoundingMode RM = RoundingMode.HALF_UP;
 
+    /** Deduções legais editáveis (exclui Desconto Simplificado). */
+    private static final CampoAjusteIrpf[] DEDUCOES_LEGAIS = {
+            CampoAjusteIrpf.PREV_OFICIAL_PUBLICA,
+            CampoAjusteIrpf.PREV_OFICIAL_RRA,
+            CampoAjusteIrpf.PREV_COMPLEMENTAR,
+            CampoAjusteIrpf.DEDUCAO_DEPENDENTES,
+            CampoAjusteIrpf.DESPESAS_INSTRUCAO,
+            CampoAjusteIrpf.DESPESAS_MEDICAS,
+            CampoAjusteIrpf.PENSAO_JUDICIAL,
+            CampoAjusteIrpf.PENSAO_ESCRITURA,
+            CampoAjusteIrpf.PENSAO_JUDICIAL_RRA,
+            CampoAjusteIrpf.LIVRO_CAIXA
+    };
+
     private AjusteManualIrpfResolver() {
+    }
+
+    /** True se houver override em qualquer dedução legal (não DS). */
+    public static boolean temOverrideDeducaoLegal(IrpfDeclaracaoData data, DestinoAjusteIrpf destino) {
+        return temOverrideDeducaoLegal(mapa(data, destino));
+    }
+
+    public static boolean temOverrideDeducaoLegal(Map<CampoAjusteIrpf, BigDecimal> overrides) {
+        if (overrides == null || overrides.isEmpty()) {
+            return false;
+        }
+        for (CampoAjusteIrpf campo : DEDUCOES_LEGAIS) {
+            if (overrides.get(campo) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Migra os 5 campos legados {@code ajusteSimulacao*} para {@code ajustesManuais} (SIMULACAO). */
