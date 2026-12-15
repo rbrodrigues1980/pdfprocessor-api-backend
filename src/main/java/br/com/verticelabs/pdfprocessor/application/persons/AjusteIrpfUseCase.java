@@ -251,7 +251,7 @@ public class AjusteIrpfUseCase {
 
         Map<CampoAjusteIrpf, BigDecimal> ovMap = AjusteManualIrpfResolver.mapa(comOverrides, destino);
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
-                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada, forcarDeducoesLegais)
+                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada, forcarDeducoesLegais, ovMap)
                 : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params, ovMap);
 
         out.put(CampoAjusteIrpf.TOTAL_RENDIMENTOS, nvl(aplicada.getRendimentosTributaveisTotal()));
