@@ -35,7 +35,7 @@ public class ExcelIrpfDeducoesResumoHelper {
      * COMPLETO: soma das deduções legais constantes na declaração.
      */
     public ExcelIrpfDeducoesResumoDTO montarConformeDeclaracao(IrpfDeclaracaoData data) {
-        return montarConformeDeclaracao(data, false);
+        return montarConformeDeclaracao(data, false, null);
     }
 
     /**
@@ -44,6 +44,16 @@ public class ExcelIrpfDeducoesResumoHelper {
      */
     public ExcelIrpfDeducoesResumoDTO montarConformeDeclaracao(
             IrpfDeclaracaoData data, boolean forcarDeducoesLegais) {
+        return montarConformeDeclaracao(data, forcarDeducoesLegais, null);
+    }
+
+    /**
+     * @param overrides quando informado, PREV_OFICIAL_* (incl. 0) prevalece sobre a re-soma das fontes.
+     */
+    public ExcelIrpfDeducoesResumoDTO montarConformeDeclaracao(
+            IrpfDeclaracaoData data,
+            boolean forcarDeducoesLegais,
+            Map<CampoAjusteIrpf, BigDecimal> overrides) {
         BigDecimal rendimentos = nvl(data != null ? data.getRendimentosTributaveisTotal() : null);
         BigDecimal limite12 = rendimentos.multiply(PGBL_LIMITE_PCT).setScale(2, RM);
 
@@ -69,6 +79,11 @@ public class ExcelIrpfDeducoesResumoHelper {
 
         BigDecimal prevOficial = IrpfPrevidenciaOficialResolver.resolver(data);
         BigDecimal prevOficialRra = nvl(data.getContribuicaoPrevidenciaOficialRra());
+        // Override (incl. 0) não pode ser sobrescrito pela soma das fontes PJ.
+        if (overrides != null) {
+            prevOficial = overrideOu(overrides, CampoAjusteIrpf.PREV_OFICIAL_PUBLICA, prevOficial);
+            prevOficialRra = overrideOu(overrides, CampoAjusteIrpf.PREV_OFICIAL_RRA, prevOficialRra);
+        }
         BigDecimal prevCompl = nvl(data.getContribuicaoPrevidenciaPrivada());
         BigDecimal dependentes = nvl(data.getDeducaoDependentes());
         BigDecimal instrucao = nvl(data.getDespesasInstrucao());

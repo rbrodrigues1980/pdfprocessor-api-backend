@@ -144,7 +144,7 @@ public class IrpfResultadoPorDestinoCalculator {
 
         var ovMap = AjusteManualIrpfResolver.mapa(original, destino);
         ExcelIrpfDeducoesResumoDTO deducoes = destino == DestinoAjusteIrpf.DECLARACAO_ENTREGUE
-                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada, forcarDeducoesLegais)
+                ? deducoesResumoHelper.montarConformeDeclaracao(aplicada, forcarDeducoesLegais, ovMap)
                 : deducoesResumoHelper.montar(aplicada, req, prevParaMapper, params, ovMap);
 
         BigDecimal base = nvl(aplicada.getRendimentosTributaveisTotal())
