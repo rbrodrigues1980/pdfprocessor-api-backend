@@ -2,6 +2,7 @@ package br.com.verticelabs.pdfprocessor.infrastructure.excel;
 
 import br.com.verticelabs.pdfprocessor.interfaces.consolidation.dto.ConsolidationRow;
 import br.com.verticelabs.pdfprocessor.infrastructure.pdf.RubricaValidator;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
@@ -20,6 +21,7 @@ import java.util.Map;
  * Essas linhas não entram nas abas de ano nem na Consolidação.
  * Soma simples dos 12 meses — sem regra Funcef de 13º/FEV+NOV.
  */
+@Slf4j
 public final class IrJudicialExcelHelper {
 
     public static final String NOME_ABA = "IR Judicial";
@@ -52,19 +54,46 @@ public final class IrJudicialExcelHelper {
     }
 
     public static boolean ehLinhaJudicial(String codigo, String descricao) {
-        if (codigo == null) {
+        return linhaDaRubrica(codigo, descricao) != null;
+    }
+
+    /**
+     * Critério único (usado em abas de ano, Consolidação e aba IR Judicial):
+     * <ul>
+     *   <li>4327: sempre judicial pelo código;</li>
+     *   <li>4326: descrição padrão ou contendo JUDIC;</li>
+     *   <li>4426: descrição padrão ou contendo JUDIC e FUNCEF.</li>
+     * </ul>
+     * Homônimas (ex.: 4326 "IMPOSTO DE RENDA - GRAT NATAL") continuam fora.
+     */
+    static boolean bateLinha(Linha linha, String codigo, String descricao) {
+        if (linha == null || codigo == null || !linha.codigo().equals(codigo.trim())) {
             return false;
         }
-        String codigoNormalizado = codigo.trim();
-        if (CODIGO_4327.equals(codigoNormalizado)) {
+        if (CODIGO_4327.equals(linha.codigo())) {
             return true;
         }
+        if (descricaoBate(descricao, linha.descricaoPadrao())) {
+            return true;
+        }
+        String n = normalizeDescricao(descricao);
+        if (!n.contains("JUDIC")) {
+            return false;
+        }
+        return !CODIGO_4426.equals(linha.codigo()) || n.contains("FUNCEF");
+    }
+
+    /** Linha fixa da aba que corresponde à rubrica, ou {@code null} se não for judicial. */
+    static Linha linhaDaRubrica(String codigo, String descricao) {
+        if (codigo == null) {
+            return null;
+        }
         for (Linha linha : LINHAS) {
-            if (linha.codigo().equals(codigoNormalizado) && descricaoBate(descricao, linha.descricaoPadrao())) {
-                return true;
+            if (bateLinha(linha, codigo, descricao)) {
+                return linha;
             }
         }
-        return false;
+        return null;
     }
 
     public static String chaveConsolidacao(String codigo, String descricao) {
@@ -96,13 +125,27 @@ public final class IrJudicialExcelHelper {
         if (rubricas == null || rubricas.isEmpty()) {
             return false;
         }
-        for (Linha linha : LINHAS) {
-            ConsolidationRow row = encontrar(rubricas, linha);
-            if (row != null && temQualquerValor(row)) {
+        avisarCodigosJudiciaisIgnorados(rubricas);
+        for (ConsolidationRow row : rubricas) {
+            if (ehLinhaJudicial(row) && temQualquerValor(row)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Código 4326/4426 com valor mas descrição fora do critério: fica nas abas de ano. */
+    private static void avisarCodigosJudiciaisIgnorados(List<ConsolidationRow> rubricas) {
+        for (ConsolidationRow row : rubricas) {
+            if (row == null || row.getCodigo() == null || ehLinhaJudicial(row) || !temQualquerValor(row)) {
+                continue;
+            }
+            String codigo = row.getCodigo().trim();
+            if (CODIGO_4326.equals(codigo) || CODIGO_4426.equals(codigo)) {
+                log.warn("Rubrica {} '{}' não entrou na aba IR Judicial (descrição fora do critério)",
+                        codigo, row.getDescricao());
+            }
+        }
     }
 
     /**
@@ -118,19 +161,24 @@ public final class IrJudicialExcelHelper {
     }
 
     public static BigDecimal totalAno(List<ConsolidationRow> rubricas, Linha linha, String ano) {
-        ConsolidationRow row = encontrar(rubricas, linha);
-        if (row == null || ano == null || ano.isBlank()) {
+        if (rubricas == null || linha == null || ano == null || ano.isBlank()) {
             return null;
         }
-        Map<String, BigDecimal> valores = row.getValores() != null ? row.getValores() : Collections.emptyMap();
         BigDecimal soma = BigDecimal.ZERO;
         boolean temValor = false;
-        for (int mes = 1; mes <= 12; mes++) {
-            String ref = ano + "-" + String.format("%02d", mes);
-            BigDecimal v = valores.get(ref);
-            if (v != null && v.compareTo(BigDecimal.ZERO) != 0) {
-                soma = soma.add(v);
-                temValor = true;
+        // Soma todas as linhas do código que batem (variações de descrição entram juntas).
+        for (ConsolidationRow row : rubricas) {
+            if (row == null || !bateLinha(linha, row.getCodigo(), row.getDescricao())) {
+                continue;
+            }
+            Map<String, BigDecimal> valores = row.getValores() != null ? row.getValores() : Collections.emptyMap();
+            for (int mes = 1; mes <= 12; mes++) {
+                String ref = ano + "-" + String.format("%02d", mes);
+                BigDecimal v = valores.get(ref);
+                if (v != null && v.compareTo(BigDecimal.ZERO) != 0) {
+                    soma = soma.add(v);
+                    temValor = true;
+                }
             }
         }
         if (!temValor) {
@@ -198,20 +246,6 @@ public final class IrJudicialExcelHelper {
             sheet.setColumnWidth(i, 3500);
         }
         sheet.createFreezePane(2, 1);
-    }
-
-    static ConsolidationRow encontrar(List<ConsolidationRow> rubricas, Linha linha) {
-        if (rubricas == null || linha == null) {
-            return null;
-        }
-        for (ConsolidationRow row : rubricas) {
-            if (row != null && row.getCodigo() != null
-                    && linha.codigo().equals(row.getCodigo().trim())
-                    && descricaoBate(row.getDescricao(), linha.descricaoPadrao())) {
-                return row;
-            }
-        }
-        return null;
     }
 
     static Linha linhaPorCodigo(String codigo) {
