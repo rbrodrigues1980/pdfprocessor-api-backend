@@ -94,6 +94,93 @@ class AjusteSimulacaoIrpfExcelTest {
         }
     }
 
+    @Test
+    void bloco2UsaOverrideDeDependentesNasLinhasBaseETotal() throws Exception {
+        String semOverride = textosBloco2(null);
+        // PDF capturou 11.375,40; sem override a simulação mantém o valor
+        assertTrue(temValor(semOverride, "11375.40"), semOverride);
+        assertTrue(temValor(semOverride, "88624.60"), semOverride);
+
+        String comZero = textosBloco2(BigDecimal.ZERO.setScale(2));
+        assertFalse(temValor(comZero, "11375.40"), comZero);
+        assertTrue(temValor(comZero, "100000.00"), comZero);
+
+        String comValor = textosBloco2(new BigDecimal("4550.16"));
+        assertFalse(temValor(comValor, "11375.40"), comValor);
+        assertTrue(temValor(comValor, "4550.16"), comValor);
+        assertTrue(temValor(comValor, "95449.84"), comValor);
+    }
+
+    private static boolean temValor(String linhas, String valor) {
+        BigDecimal alvo = new BigDecimal(valor);
+        for (String linha : linhas.split("\n")) {
+            String t = linha.replace("\u00a0", "").trim();
+            if (t.isEmpty()) {
+                continue;
+            }
+            try {
+                if (new BigDecimal(t).compareTo(alvo) == 0) {
+                    return true;
+                }
+            } catch (NumberFormatException ignorada) {
+                // texto não numérico
+            }
+        }
+        return false;
+    }
+
+    /** Gera o bloco 2 e devolve os textos das células, um por linha. */
+    private String textosBloco2(BigDecimal overrideDependentes) throws Exception {
+        IrpfDeclaracaoData data = IrpfDeclaracaoData.builder()
+                .anoCalendario("2019")
+                .exercicio("2020")
+                .tipoTributacao("COMPLETO")
+                .rendimentosTributaveisTitularPJ(new BigDecimal("100000.00"))
+                .rendimentosTributaveisTotal(new BigDecimal("100000.00"))
+                .deducaoDependentes(new BigDecimal("11375.40"))
+                .impostoRetidoFonteTitular(new BigDecimal("1000.00"))
+                .build();
+        if (overrideDependentes != null) {
+            Map<br.com.verticelabs.pdfprocessor.domain.model.CampoAjusteIrpf, BigDecimal> campos =
+                    new java.util.EnumMap<>(br.com.verticelabs.pdfprocessor.domain.model.CampoAjusteIrpf.class);
+            campos.put(br.com.verticelabs.pdfprocessor.domain.model.CampoAjusteIrpf.DEDUCAO_DEPENDENTES,
+                    overrideDependentes);
+            br.com.verticelabs.pdfprocessor.application.incometax.AjusteManualIrpfResolver.salvarLote(
+                    data, br.com.verticelabs.pdfprocessor.domain.model.DestinoAjusteIrpf.SIMULACAO, campos);
+        }
+
+        IrSimuladorMotorService motor = ExcelResumoGeralTestSupport.novoMotor();
+        ExcelIrpfSimulacaoMapper mapper = ExcelResumoGeralTestSupport.novoMapper();
+        ExcelIrpfDeducoesResumoHelper deducoes = ExcelResumoGeralTestSupport.novasDeducoes(motor);
+        ExcelResumoGeralHelper resumo = ExcelResumoGeralTestSupport.novoResumoHelper(motor, mapper);
+        ConsolidationExcelServiceImpl service = novoService(motor, mapper, deducoes, resumo);
+
+        IrParametrosAnuais params = IrParametrosAnuais.builder()
+                .deducaoDependente(new BigDecimal("2275.08"))
+                .limiteInstrucao(new BigDecimal("3561.50"))
+                .limiteDescontoSimplificado(new BigDecimal("16754.34"))
+                .build();
+        Map<String, List<IrTabelaTributacao>> tabelas = Map.of("2019", List.of(
+                IrTabelaTributacao.builder().anoCalendario(2019).tipoIncidencia("ANUAL").faixa(1)
+                        .limiteInferior(BigDecimal.ZERO).limiteSuperior(new BigDecimal("22847.76"))
+                        .aliquota(BigDecimal.ZERO).deducao(BigDecimal.ZERO).build(),
+                IrTabelaTributacao.builder().anoCalendario(2019).tipoIncidencia("ANUAL").faixa(2)
+                        .limiteInferior(new BigDecimal("22847.77")).limiteSuperior(null)
+                        .aliquota(new BigDecimal("0.275")).deducao(new BigDecimal("10432.32")).build()));
+        Map<String, IrParametrosAnuais> parametros = Map.of("2019", params);
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            Sheet simulacao = workbook.createSheet("simulacao");
+            Person person = Person.builder().nome("MARIA").cpf("08052042534").build();
+            invocar(service, "addBlocoSimulacaoCompletaPlanilha",
+                    simulacao, person, "2019", data, BigDecimal.ZERO, null,
+                    tabelas, parametros, 0,
+                    style(workbook), style(workbook), style(workbook), style(workbook),
+                    style(workbook), style(workbook), style(workbook), style(workbook), style(workbook));
+            return String.join("\n", textos(simulacao));
+        }
+    }
+
     private static org.apache.poi.ss.usermodel.CellStyle style(XSSFWorkbook workbook) {
         return workbook.createCellStyle();
     }
@@ -170,3 +257,4 @@ class AjusteSimulacaoIrpfExcelTest {
         return textos;
     }
 }
+
