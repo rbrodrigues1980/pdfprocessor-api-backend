@@ -1467,8 +1467,20 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
 
         SimuladorIrpfResponse response = simuladorMotorService.simular(request, faixasTabela, paramsAno);
         ModeloTributacaoResultDTO modelo = response.getModeloCompleto();
-        ExcelIrpfDeducoesResumoDTO deducoes = deducoesResumoHelper.montar(
-                simulacao, request, prevComplPlanilha, paramsAno);
+
+        // Mesmo cálculo da tela de ajustes (overrides manuais): alimenta deduções, base, imposto e resultado.
+        IrpfResultadoPorDestinoCalculator.CalculoDestino calcSim = null;
+        try {
+            calcSim = resultadoPorDestinoCalculator.calcular(
+                    data, DestinoAjusteIrpf.SIMULACAO, prevComplPlanilha,
+                    faixasTabela, paramsAno, informeRendimentos);
+        } catch (RuntimeException ex) {
+            log.warn("Falha ao recalcular simulação ano {}: {}", ano, ex.toString());
+        }
+
+        ExcelIrpfDeducoesResumoDTO deducoes = calcSim != null
+                ? calcSim.deducoes()
+                : deducoesResumoHelper.montar(simulacao, request, prevComplPlanilha, paramsAno);
 
         int row = startRow;
         sheet.createRow(row++);
@@ -1503,7 +1515,21 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
         BigDecimal incentivoSim = nvl(modelo.getDeducoesEspeciais());
         BigDecimal impostoISim = modelo.getImpostoDevidoFinal();
         BigDecimal impostoIISim = modelo.getImpostoDevidoII();
-        if (baseSim != null && (modelo.getBaseCalculo() == null
+        BigDecimal aliquotaSim = modelo.getAliquotaEfetiva();
+        BigDecimal rraSim = nvl(data.getImpostoSobreRRA());
+        BigDecimal leiSim = nvl(data.getImpostoSobreLei14754());
+        if (calcSim != null) {
+            // Fonte única: mesmos números da tela de ajustes (com overrides).
+            baseSim = calcSim.baseCalculo();
+            creditoDomestico = nvl(calcSim.creditoInssDomestico());
+            impostoDevidoSim = calcSim.impostoDevido();
+            incentivoSim = nvl(calcSim.deducaoIncentivo());
+            impostoISim = calcSim.impostoDevidoI();
+            impostoIISim = creditoDomestico.compareTo(BigDecimal.ZERO) > 0 ? calcSim.impostoDevidoII() : null;
+            aliquotaSim = calcSim.aliquotaEfetiva();
+            rraSim = nvl(calcSim.impostoRra());
+            leiSim = nvl(calcSim.impostoLei14754());
+        } else if (baseSim != null && (modelo.getBaseCalculo() == null
                 || modelo.getBaseCalculo().compareTo(baseSim) != 0)) {
             BigDecimal recalculado = calcularImpostoComTabelaBanco(
                     baseSim, ano, tabelasTributacao, parametrosTributacao);
@@ -1530,27 +1556,19 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
         // Imposto devido II só tem valor quando há crédito INSS doméstico (RESUMO IRPF).
         row = addSimDetalhe(sheet, row, "Imposto devido II",
                 impostoIISim != null ? impostoIISim : BigDecimal.ZERO, subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto devido RRA", nvl(data.getImpostoSobreRRA()), subLabelStyle, valueStyle);
-        row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", nvl(data.getImpostoSobreLei14754()),
-                subLabelStyle, valueStyle);
-        row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", modelo.getAliquotaEfetiva(),
+        row = addSimDetalhe(sheet, row, "Imposto devido RRA", rraSim, subLabelStyle, valueStyle);
+        row = addSimDetalhe(sheet, row, "Imposto Lei 14.754/2023", leiSim, subLabelStyle, valueStyle);
+        row = addSimAliquotaDeclaracaoRow(sheet, row, "Aliquota efetiva (%)", aliquotaSim,
                 subLabelStyle, valueStyle);
 
         BigDecimal impostoProgressivoTotal = impostoIISim != null ? impostoIISim : impostoISim;
         BigDecimal totalDevido = nvl(impostoProgressivoTotal)
-                .add(nvl(data.getImpostoSobreRRA()))
-                .add(nvl(data.getImpostoSobreLei14754()));
-        row = addSimDestaqueRow(sheet, row, "Total do imposto devido", totalDevido, totalStyle, totalLabelStyle);
-
-        // Totais/resultado alinhados à tela de ajuste (soma de linhas + overrides + informe).
-        IrpfResultadoPorDestinoCalculator.CalculoDestino calcSim = null;
-        try {
-            calcSim = resultadoPorDestinoCalculator.calcular(
-                    data, DestinoAjusteIrpf.SIMULACAO, prevComplPlanilha,
-                    faixasTabela, paramsAno, informeRendimentos);
-        } catch (RuntimeException ex) {
-            log.warn("Falha ao recalcular simulação ano {}: {}", ano, ex.toString());
+                .add(rraSim)
+                .add(leiSim);
+        if (calcSim != null) {
+            totalDevido = calcSim.totalImpostoDevido();
         }
+        row = addSimDestaqueRow(sheet, row, "Total do imposto devido", totalDevido, totalStyle, totalLabelStyle);
 
         sheet.createRow(row++);
         row = addSimTituloBloco(sheet, row,

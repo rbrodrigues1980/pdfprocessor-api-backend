@@ -178,6 +178,62 @@ class IrJudicialExcelHelperTest {
     }
 
     @Test
+    void variacoesDe4326ComJudicGeramAbaESaemDasAbasDoAno() {
+        List<String> variacoes = List.of(
+                "IMPOSTO DE RENDA ACAO JUDICIAL",
+                "imposto renda ação judicial",
+                "IMPOSTO RENDA ACAO JUDIC",
+                "IR ACAO JUDICIAL");
+        for (String desc : variacoes) {
+            List<ConsolidationRow> rubricas = List.of(row("4326", desc, map("2018-03", "150.10")));
+            assertTrue(IrJudicialExcelHelper.ehLinhaJudicial(rubricas.get(0)), desc);
+            assertTrue(IrJudicialExcelHelper.deveGerarAba(rubricas), desc);
+            assertEquals(new BigDecimal("150.10"),
+                    IrJudicialExcelHelper.totalAno(rubricas, "4326", "2018"), desc);
+            assertEquals("4326|IR_JUDICIAL", IrJudicialExcelHelper.chaveConsolidacao("4326", desc));
+        }
+    }
+
+    @Test
+    void variacaoDe4426ComFuncefEJudicGeraAba() {
+        List<ConsolidationRow> rubricas = List.of(
+                row("4426", "IR AB AN FUNCEF AC JUDICIAL", map("2018-11", "88.00")));
+        assertTrue(IrJudicialExcelHelper.deveGerarAba(rubricas));
+        assertEquals(new BigDecimal("88.00"), IrJudicialExcelHelper.totalAno(rubricas, "4426", "2018"));
+        // JUDIC sem FUNCEF não basta para 4426
+        assertFalse(IrJudicialExcelHelper.ehLinhaJudicial(
+                row("4426", "IR SOBRE ACAO JUDICIAL", map("2018-11", "10.00"))));
+    }
+
+    @Test
+    void homonimasSemJudicContinuamForaDaAba() {
+        assertFalse(IrJudicialExcelHelper.ehLinhaJudicial(
+                row("4326", "IMPOSTO DE RENDA - GRAT NATAL", map("2022-12", "5622.13"))));
+        assertFalse(IrJudicialExcelHelper.ehLinhaJudicial(
+                row("4326", "IMPOSTO DE RENDA RETIDO NA FONTE", map("2022-12", "1.00"))));
+        assertFalse(IrJudicialExcelHelper.deveGerarAba(List.of(
+                row("4326", "IMPOSTO DE RENDA - GRAT NATAL", map("2022-12", "5622.13")))));
+    }
+
+    @Test
+    void somaLinhasDoMesmoCodigoComDescricoesDiferentes() {
+        List<ConsolidationRow> rubricas = List.of(
+                row("4326", "IMPOSTO RENDA ACAO JUDICIAL", map("2018-03", "100.00")),
+                row("4326", "IMPOSTO DE RENDA ACAO JUDICIAL", map("2018-03", "50.00", "2018-04", "25.50")),
+                row("4326", "IMPOSTO DE RENDA - GRAT NATAL", map("2018-12", "999.00")));
+        assertEquals(new BigDecimal("175.50"), IrJudicialExcelHelper.totalAno(rubricas, "4326", "2018"));
+    }
+
+    @Test
+    void codigo4327ComDescricaoDiferenteContinuaNaAbaJudicial() {
+        List<ConsolidationRow> rubricas = List.of(
+                row("4327", "IR DEP JUDIC", map("2022-01", "677.83")));
+        assertTrue(IrJudicialExcelHelper.ehLinhaJudicial(rubricas.get(0)));
+        assertTrue(IrJudicialExcelHelper.deveGerarAba(rubricas));
+        assertEquals(new BigDecimal("677.83"), IrJudicialExcelHelper.totalAno(rubricas, "4327", "2022"));
+    }
+
+    @Test
     void valorMesLinhasJudiciaisIgnoraHomonimaEOutrasRubricas() {
         List<ConsolidationRow> rubricas = List.of(
                 row("4326", "IMPOSTO RENDA ACAO JUDICIAL", map("2020-01", "196.00")),
