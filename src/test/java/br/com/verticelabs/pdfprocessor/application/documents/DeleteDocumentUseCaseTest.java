@@ -1,5 +1,6 @@
 package br.com.verticelabs.pdfprocessor.application.documents;
 
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.domain.model.DocumentStatus;
 import br.com.verticelabs.pdfprocessor.domain.model.DocumentType;
 import br.com.verticelabs.pdfprocessor.domain.model.PayrollDocument;
@@ -40,12 +41,14 @@ class DeleteDocumentUseCaseTest {
     PersonRepository personRepository;
     @Mock
     GridFsService gridFsService;
+    @Mock
+    PainelEstudoFila painelEstudoFila;
 
     @Test
     @DisplayName("SUPER_ADMIN com tenantId no JWT exclui documento de outro tenant")
     void superAdminComTenantNoJwt_excluiDocumentoDeOutroTenant() {
         var useCase = new DeleteDocumentUseCase(
-                documentRepository, entryRepository, personRepository, gridFsService);
+                documentRepository, entryRepository, personRepository, gridFsService, painelEstudoFila);
 
         String jwtTenant = "897e342e-a0d7-4655-aa3f-1d07ce13e5bc";
         String docTenant = "outro-tenant-id";

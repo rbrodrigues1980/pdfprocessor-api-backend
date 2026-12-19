@@ -1,5 +1,6 @@
 package br.com.verticelabs.pdfprocessor.infrastructure.scheduler;
 
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.application.selic.TaxaSelicService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 public class SelicSyncScheduler {
 
     private final TaxaSelicService taxaSelicService;
+    private final PainelEstudoFila painelEstudoFila;
 
     /**
      * Sincroniza ao iniciar a aplicação.
@@ -30,14 +32,22 @@ public class SelicSyncScheduler {
                     if (count == 0) {
                         log.info("Nenhum registro de SELIC COPOM encontrado. Executando sincronização inicial...");
                         taxaSelicService.sincronizarCompleto()
-                                .subscribe(result -> log.info(
-                                        "Sincronização inicial concluída: {} COPOM, {} mensais (série 4390)",
-                                        result.getRegistrosProcessados(),
-                                        result.getRegistrosMensaisProcessados()));
+                                .doOnSuccess(result -> {
+                                    log.info(
+                                            "Sincronização inicial concluída: {} COPOM, {} mensais (série 4390)",
+                                            result.getRegistrosProcessados(),
+                                            result.getRegistrosMensaisProcessados());
+                                    painelEstudoFila.enfileirarCorrecaoSelic();
+                                })
+                                .subscribe();
                     } else {
                         log.info("Já existem {} registros de SELIC COPOM. Atualizando mensais...", count);
                         taxaSelicService.sincronizarSelicMensalComBcb()
-                                .subscribe(total -> log.info("SELIC mensal atualizada no startup: {} registros", total));
+                                .doOnSuccess(total -> {
+                                    log.info("SELIC mensal atualizada no startup: {} registros", total);
+                                    painelEstudoFila.enfileirarCorrecaoSelic();
+                                })
+                                .subscribe();
                     }
                 });
     }
@@ -50,10 +60,14 @@ public class SelicSyncScheduler {
         log.info("Executando sincronização diária de taxas SELIC...");
 
         taxaSelicService.sincronizarCompleto()
-                .subscribe(result -> log.info(
-                        "Sincronização diária concluída: {} COPOM ({} erros), {} mensais (série 4390)",
-                        result.getRegistrosProcessados(),
-                        result.getErros(),
-                        result.getRegistrosMensaisProcessados()));
+                .doOnSuccess(result -> {
+                    log.info(
+                            "Sincronização diária concluída: {} COPOM ({} erros), {} mensais (série 4390)",
+                            result.getRegistrosProcessados(),
+                            result.getErros(),
+                            result.getRegistrosMensaisProcessados());
+                    painelEstudoFila.enfileirarCorrecaoSelic();
+                })
+                .subscribe();
     }
 }

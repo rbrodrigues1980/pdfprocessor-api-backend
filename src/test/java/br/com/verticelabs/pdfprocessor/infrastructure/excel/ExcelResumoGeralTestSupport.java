@@ -6,7 +6,7 @@ import br.com.verticelabs.pdfprocessor.application.tributacao.IrDoacoesDeducaoCa
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrPagamentosDeducaoAggregator;
 import br.com.verticelabs.pdfprocessor.application.tributacao.IrSimuladorMotorService;
 
-final class ExcelResumoGeralTestSupport {
+public final class ExcelResumoGeralTestSupport {
 
     private ExcelResumoGeralTestSupport() {
     }
@@ -30,7 +30,7 @@ final class ExcelResumoGeralTestSupport {
                 motor, new IrCalculoProgressivoService(), mapper, novasDeducoes(motor));
     }
 
-    static ExcelResumoGeralHelper novoResumoHelper() {
+    public static ExcelResumoGeralHelper novoResumoHelper() {
         IrSimuladorMotorService motor = novoMotor();
         ExcelIrpfSimulacaoMapper mapper = novoMapper();
         return new ExcelResumoGeralHelper(novoCalculator(motor, mapper));

@@ -1,11 +1,13 @@
 package br.com.verticelabs.pdfprocessor.infrastructure.mongodb;
 
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.domain.model.DocumentStatus;
 import br.com.verticelabs.pdfprocessor.domain.model.DocumentType;
 import br.com.verticelabs.pdfprocessor.domain.model.PayrollDocument;
 import br.com.verticelabs.pdfprocessor.domain.repository.PayrollDocumentRepository;
 import br.com.verticelabs.pdfprocessor.interfaces.dashboard.dto.DashboardChartItem;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.ReactiveMongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
@@ -23,10 +25,23 @@ public class MongoPayrollDocumentRepositoryAdapter implements PayrollDocumentRep
 
     private final SpringDataPayrollDocumentRepository repository;
     private final ReactiveMongoTemplate mongoTemplate;
+    private final ObjectProvider<PainelEstudoFila> painelEstudoFila;
 
     @Override
     public Mono<PayrollDocument> save(PayrollDocument document) {
-        return repository.save(document);
+        return repository.save(document)
+                .doOnSuccess(saved -> {
+                    if (saved == null || saved.getStatus() == null) {
+                        return;
+                    }
+                    if (saved.getStatus() != DocumentStatus.PROCESSED && saved.getStatus() != DocumentStatus.ERROR) {
+                        return;
+                    }
+                    PainelEstudoFila fila = painelEstudoFila.getIfAvailable();
+                    if (fila != null) {
+                        fila.enfileirarPorCpf(saved.getTenantId(), saved.getCpf());
+                    }
+                });
     }
 
     // Métodos legados

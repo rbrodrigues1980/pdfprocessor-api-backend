@@ -43,6 +43,7 @@ public class DatabaseInitializer implements CommandLineRunner {
         initializeIrTabelaTributacaoCollection();
         initializeTaxaSelicCollection();
         initializeConversationsCollection();
+        initializeEstudoResumoAnoCollection();
     }
 
     private void initializeRubricasCollection() {
@@ -354,6 +355,51 @@ public class DatabaseInitializer implements CommandLineRunner {
                 .doOnSuccess(name -> log.info(
                         "Collection '{}' inicializada. Índice 'participant_last_message' criado: {}",
                         collectionName, name))
+                .doOnError(error -> log.warn("Aviso ao criar índices na collection '{}': {}", collectionName, error.getMessage()))
+                .onErrorResume(error -> Mono.empty())
+                .subscribe();
+    }
+
+    private void initializeEstudoResumoAnoCollection() {
+        String collectionName = "estudo_resumo_ano";
+        log.info("Criando índices para collection '{}'...", collectionName);
+
+        ReactiveIndexOperations indexOps = mongoTemplate.indexOps(collectionName);
+        Index unico = new Index()
+                .named("tenant_person_ano_unique")
+                .on("tenantId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("personId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("anoCalendario", org.springframework.data.domain.Sort.Direction.ASC)
+                .unique();
+        Index porAno = new Index()
+                .named("tenant_ano")
+                .on("tenantId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("anoCalendario", org.springframework.data.domain.Sort.Direction.ASC);
+        Index porEmpresa = new Index()
+                .named("tenant_empresa")
+                .on("tenantId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("empresaId", org.springframework.data.domain.Sort.Direction.ASC);
+        Index porObservacao = new Index()
+                .named("tenant_observacao")
+                .on("tenantId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("observacao", org.springframework.data.domain.Sort.Direction.ASC);
+        Index porValidado = new Index()
+                .named("tenant_validado")
+                .on("tenantId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("validado", org.springframework.data.domain.Sort.Direction.ASC);
+        Index porStatus = new Index()
+                .named("tenant_status")
+                .on("tenantId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("status", org.springframework.data.domain.Sort.Direction.ASC);
+
+        Mono.when(
+                        indexOps.ensureIndex(unico),
+                        indexOps.ensureIndex(porAno),
+                        indexOps.ensureIndex(porEmpresa),
+                        indexOps.ensureIndex(porObservacao),
+                        indexOps.ensureIndex(porValidado),
+                        indexOps.ensureIndex(porStatus))
+                .doOnSuccess(v -> log.info("Collection '{}' inicializada com índices do painel", collectionName))
                 .doOnError(error -> log.warn("Aviso ao criar índices na collection '{}': {}", collectionName, error.getMessage()))
                 .onErrorResume(error -> Mono.empty())
                 .subscribe();

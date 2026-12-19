@@ -1,5 +1,6 @@
 package br.com.verticelabs.pdfprocessor.application.documents;
 
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.domain.repository.PayrollDocumentRepository;
 import br.com.verticelabs.pdfprocessor.domain.repository.PayrollEntryRepository;
 import br.com.verticelabs.pdfprocessor.domain.repository.PersonRepository;
@@ -21,6 +22,7 @@ public class DeleteDocumentUseCase {
     private final PayrollEntryRepository entryRepository;
     private final PersonRepository personRepository;
     private final GridFsService gridFsService;
+    private final PainelEstudoFila painelEstudoFila;
 
     /**
      * Exclui um documento e todas as suas referências:
@@ -130,6 +132,7 @@ public class DeleteDocumentUseCase {
                                 log.info("✓ PayrollEntries deletadas");
                                 log.info("✓ Arquivo GridFS deletado");
                                 log.info("✓ Referência removida da Person");
+                                painelEstudoFila.enfileirarPorCpf(tenantId, document.getCpf());
                             });
                 });
     }

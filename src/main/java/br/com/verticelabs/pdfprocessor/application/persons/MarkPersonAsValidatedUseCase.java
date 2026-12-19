@@ -1,5 +1,6 @@
 package br.com.verticelabs.pdfprocessor.application.persons;
 
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.application.repasse.CreateDeveloperRepasseService;
 import br.com.verticelabs.pdfprocessor.domain.exceptions.PersonAlreadyValidatedException;
 import br.com.verticelabs.pdfprocessor.domain.exceptions.PersonNotFoundException;
@@ -21,6 +22,7 @@ public class MarkPersonAsValidatedUseCase {
     private final PersonRepository personRepository;
     private final CreateDeveloperRepasseService createDeveloperRepasseService;
     private final PersonAtorService personAtorService;
+    private final PainelEstudoFila painelEstudoFila;
 
     public Mono<Person> execute(String personId) {
         log.info("Marcando cliente como validado: ID={}", personId);
@@ -48,7 +50,10 @@ public class MarkPersonAsValidatedUseCase {
                                         .flatMap(personRepository::save)
                                         .flatMap(saved -> createDeveloperRepasseService.createForValidatedPerson(saved)
                                                 .thenReturn(saved))
-                                        .doOnSuccess(p -> log.info("Cliente marcado como validado: ID={}", p.getId()));
+                                        .doOnSuccess(p -> {
+                                            log.info("Cliente marcado como validado: ID={}", p.getId());
+                                            painelEstudoFila.enfileirarPessoa(p.getId());
+                                        });
                             });
                 });
     }

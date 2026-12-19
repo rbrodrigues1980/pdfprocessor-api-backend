@@ -1,6 +1,7 @@
 package br.com.verticelabs.pdfprocessor.application.persons;
 
 import br.com.verticelabs.pdfprocessor.application.consolidation.ConsolidationUseCase;
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.application.incometax.AjusteManualIrpfResolver;
 import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator;
 import br.com.verticelabs.pdfprocessor.application.incometax.IrpfResultadoPorDestinoCalculator.ImpostoSobreBase;
@@ -62,6 +63,7 @@ public class AjusteIrpfUseCase {
     private final ExcelIrpfSimulacaoMapper excelIrpfSimulacaoMapper;
     private final ExcelIrpfDeducoesResumoHelper deducoesResumoHelper;
     private final ExcelResumoGeralHelper resumoGeralHelper;
+    private final PainelEstudoFila painelEstudoFila;
 
     public Mono<AjusteIrpfResponse> carregar(String personId, String anoCalendario, String destinoRaw) {
         DestinoAjusteIrpf destino = destinoRaw != null && !destinoRaw.isBlank()
@@ -107,6 +109,7 @@ public class AjusteIrpfUseCase {
                             }
                             return Flux.fromIterable(docs)
                                     .flatMap(documentRepository::save)
+                                    .then(Mono.fromRunnable(() -> painelEstudoFila.enfileirarPessoa(person.getId())))
                                     .then(listarDeclaracoes(person))
                                     .flatMap(anos -> {
                                         IrpfDeclaracaoData data = docs.get(0).getIrpfData();

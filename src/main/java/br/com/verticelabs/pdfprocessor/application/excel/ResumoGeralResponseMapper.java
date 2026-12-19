@@ -51,6 +51,7 @@ public class ResumoGeralResponseMapper {
                         .principalMaisCorrecao(l.getPrincipalMaisCorrecao())
                         .observacao(l.getObservacao())
                         .dataVencimento(l.getDataVencimento())
+                        .fallbackPdf(l.isFallbackPdf())
                         .build())
                 .collect(Collectors.toList());
     }

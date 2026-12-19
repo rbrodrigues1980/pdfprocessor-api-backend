@@ -1,6 +1,7 @@
 package br.com.verticelabs.pdfprocessor.application.persons;
 
 import br.com.verticelabs.pdfprocessor.application.empresas.PersonEmpresaVinculoService;
+import br.com.verticelabs.pdfprocessor.application.painel.PainelEstudoFila;
 import br.com.verticelabs.pdfprocessor.domain.exceptions.PersonNotFoundException;
 import br.com.verticelabs.pdfprocessor.domain.model.Person;
 import br.com.verticelabs.pdfprocessor.domain.repository.PersonRepository;
@@ -22,6 +23,7 @@ public class UpdatePersonUseCase {
     private final PersonRepository personRepository;
     private final PersonEmpresaVinculoService personEmpresaVinculoService;
     private final PersonAtorService personAtorService;
+    private final PainelEstudoFila painelEstudoFila;
 
     public Mono<Person> execute(String personId, UpdatePersonRequest request) {
         log.info("Atualizando pessoa: ID={}, Nome={}, Matrícula={}, Empresa={}",
@@ -57,6 +59,9 @@ public class UpdatePersonUseCase {
                     return personAtorService.registrarAtualizacao(person)
                             .flatMap(personRepository::save);
                 }))
-                .doOnSuccess(p -> log.info("Pessoa atualizada com sucesso: ID={}", p.getId()));
+                .doOnSuccess(p -> {
+                    log.info("Pessoa atualizada com sucesso: ID={}", p.getId());
+                    painelEstudoFila.enfileirarPessoa(p.getId());
+                });
     }
 }
