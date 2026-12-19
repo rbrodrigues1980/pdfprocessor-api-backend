@@ -24,4 +24,5 @@ public class ResumoGeralLinhaResponse {
     private BigDecimal principalMaisCorrecao;
     private String observacao;
     private LocalDate dataVencimento;
+    private boolean fallbackPdf;
 }

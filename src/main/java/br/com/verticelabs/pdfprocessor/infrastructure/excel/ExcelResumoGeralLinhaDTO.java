@@ -28,6 +28,11 @@ public class ExcelResumoGeralLinhaDTO {
     BigDecimal principalMaisCorrecao;
     String observacao;
     LocalDate dataVencimento;
+    /**
+     * Tabela ou parâmetros ausentes, ou a simulação caiu no PDF.
+     * Não altera principal, correção nem totais.
+     */
+    boolean fallbackPdf;
 
     public ExcelResumoGeralLinhaDTO enriquecerComSelic(SelicReceitaCalculoResponse selic) {
         if (selic == null || principal == null || principal.compareTo(BigDecimal.ZERO) <= 0) {
@@ -48,6 +53,7 @@ public class ExcelResumoGeralLinhaDTO {
                 .principalMaisCorrecao(principal.add(correcao).setScale(2, RM))
                 .observacao(observacao)
                 .dataVencimento(dataVencimento)
+                .fallbackPdf(fallbackPdf)
                 .build();
     }
 

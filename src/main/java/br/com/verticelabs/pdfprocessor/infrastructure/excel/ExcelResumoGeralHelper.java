@@ -202,10 +202,13 @@ public class ExcelResumoGeralHelper {
             IrParametrosAnuais paramsAno,
             InformeRendimentosData informeRendimentos) {
 
-        ResultadoBloco2Simulacao blocoEntregue = calcularResultadoDeclaracaoEntregueSeguro(
+        BlocoSeguro entregue = calcularResultadoDeclaracaoEntregueSeguro(
                 ano, data, faixasTabela, paramsAno, informeRendimentos);
-        ResultadoBloco2Simulacao bloco2 = calcularResultadoBloco2SimulacaoSeguro(
+        BlocoSeguro simulado = calcularResultadoBloco2SimulacaoSeguro(
                 ano, data, prevComplPlanilha, faixasTabela, paramsAno, informeRendimentos);
+        ResultadoBloco2Simulacao blocoEntregue = entregue.resultado();
+        ResultadoBloco2Simulacao bloco2 = simulado.resultado();
+        boolean fallbackPdf = entregue.fallbackPdf() || simulado.fallbackPdf();
 
         BigDecimal valorDeclaracao = extrairResultadoPositivo(blocoEntregue.restituir(), blocoEntregue.saldoPagar());
         BigDecimal valorSimulacao = calcularValorColunaC(data, bloco2);
@@ -237,7 +240,11 @@ public class ExcelResumoGeralHelper {
                 .principalMaisCorrecao(ZERO)
                 .observacao(observacao)
                 .dataVencimento(DATAS_VENCIMENTO.get(ano))
+                .fallbackPdf(fallbackPdf)
                 .build();
+    }
+
+    private record BlocoSeguro(ResultadoBloco2Simulacao resultado, boolean fallbackPdf) {
     }
 
     /**
@@ -340,7 +347,7 @@ public class ExcelResumoGeralHelper {
         return calc.resultado();
     }
 
-    private ResultadoBloco2Simulacao calcularResultadoDeclaracaoEntregueSeguro(
+    private BlocoSeguro calcularResultadoDeclaracaoEntregueSeguro(
             String ano,
             IrpfDeclaracaoData data,
             List<IrTabelaTributacao> faixasTabela,
@@ -350,7 +357,7 @@ public class ExcelResumoGeralHelper {
             log.warn(
                     "Resumo Geral ano {}: parâmetros ou tabela ausentes — coluna B usa totais do PDF",
                     ano);
-            return resultadoFallbackDeclaracao(data);
+            return new BlocoSeguro(resultadoFallbackDeclaracao(data), true);
         }
         CalculoDestino calc = resultadoPorDestinoCalculator.calcular(
                 data,
@@ -359,7 +366,7 @@ public class ExcelResumoGeralHelper {
                 faixasTabela,
                 paramsAno,
                 informeRendimentos);
-        return calc.resultado();
+        return new BlocoSeguro(calc.resultado(), false);
     }
 
     public BigDecimal calcularResultadoSimulacaoPlanilha(
@@ -370,7 +377,7 @@ public class ExcelResumoGeralHelper {
         return calcularResultadoBloco2Simulacao(data, prevComplPlanilha, faixasTabela, paramsAno).valorPositivo();
     }
 
-    private ResultadoBloco2Simulacao calcularResultadoBloco2SimulacaoSeguro(
+    private BlocoSeguro calcularResultadoBloco2SimulacaoSeguro(
             String ano,
             IrpfDeclaracaoData data,
             BigDecimal prevComplPlanilha,
@@ -381,15 +388,15 @@ public class ExcelResumoGeralHelper {
             log.warn(
                     "Resumo Geral ano {}: parâmetros ou tabela de tributação ausentes — usando valores da declaração",
                     ano);
-            return resultadoFallbackDeclaracao(data);
+            return new BlocoSeguro(resultadoFallbackDeclaracao(data), true);
         }
         try {
-            return calcularResultadoBloco2Simulacao(
-                    data, prevComplPlanilha, faixasTabela, paramsAno, informeRendimentos);
+            return new BlocoSeguro(calcularResultadoBloco2Simulacao(
+                    data, prevComplPlanilha, faixasTabela, paramsAno, informeRendimentos), false);
         } catch (RuntimeException ex) {
             log.warn("Resumo Geral ano {}: falha no cálculo da simulação — fallback PDF: {}",
                     ano, ex.toString());
-            return resultadoFallbackDeclaracao(data);
+            return new BlocoSeguro(resultadoFallbackDeclaracao(data), true);
         }
     }
 
