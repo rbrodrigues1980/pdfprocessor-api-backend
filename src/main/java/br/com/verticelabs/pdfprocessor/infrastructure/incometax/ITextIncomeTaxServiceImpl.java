@@ -1003,7 +1003,10 @@ public class ITextIncomeTaxServiceImpl implements ITextIncomeTaxService {
                 "DECLARAÇÃO - ECA", "DECLARACAO - ECA", " - ECA"));
         log.info("🎁 Doações efetuadas: {} encontradas", doacoesEfetuadas.size());
 
-        deducaoIncentivo = reconciliarDeducaoIncentivoDoacoes(deducaoIncentivo, doacoesEfetuadas);
+        // Desconto simplificado não admite dedução de incentivo: mantém o RESUMO.
+        if (!"SIMPLIFICADO".equals(tipoTributacao)) {
+            deducaoIncentivo = reconciliarDeducaoIncentivoDoacoes(deducaoIncentivo, doacoesEfetuadas);
+        }
         if (deducaoIncentivo != null && deducaoIncentivo.compareTo(BigDecimal.ZERO) > 0) {
             log.info("💰 Dedução de incentivo (final): {}", deducaoIncentivo);
         }

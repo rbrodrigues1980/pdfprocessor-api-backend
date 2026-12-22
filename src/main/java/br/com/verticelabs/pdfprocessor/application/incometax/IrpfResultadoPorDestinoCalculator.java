@@ -155,7 +155,8 @@ public class IrpfResultadoPorDestinoCalculator {
                     .subtract(nvl(aplicada.getDescontoSimplificado())).max(ZERO).setScale(2, RM);
         }
         ImpostoSobreBase impostoSobreBase = reconciliarImpostoSobreBase(
-                base, modelo, req, faixasSafe, params);
+                base, modelo, req, faixasSafe, params,
+                incentivoOverride(original, destino, entregueSimplificado));
         BigDecimal credito = nvl(modelo.getCreditoInssDomestico());
         BigDecimal rra = nvl(aplicada.getImpostoSobreRRA());
         BigDecimal lei = nvl(aplicada.getImpostoSobreLei14754());
@@ -205,6 +206,19 @@ public class IrpfResultadoPorDestinoCalculator {
             SimuladorIrpfRequest req,
             List<IrTabelaTributacao> faixas,
             IrParametrosAnuais params) {
+        return reconciliarImpostoSobreBase(baseExibida, modelo, req, faixas, params, null);
+    }
+
+    /**
+     * @param incentivoOverride dedução de incentivo digitada (inclusive 0); {@code null} = calcular pelas doações
+     */
+    public ImpostoSobreBase reconciliarImpostoSobreBase(
+            BigDecimal baseExibida,
+            ModeloTributacaoResultDTO modelo,
+            SimuladorIrpfRequest req,
+            List<IrTabelaTributacao> faixas,
+            IrParametrosAnuais params,
+            BigDecimal incentivoOverride) {
 
         BigDecimal base = nvl(baseExibida).setScale(2, RM);
         BigDecimal credito = modelo != null ? nvl(modelo.getCreditoInssDomestico()) : ZERO;
@@ -212,8 +226,12 @@ public class IrpfResultadoPorDestinoCalculator {
         boolean divergente = modelo == null
                 || baseMotor == null
                 || baseMotor.compareTo(base) != 0;
+        boolean simplificado = modelo != null && "SIMPLIFICADO".equals(modelo.getTipo());
+        if (incentivoOverride == null && simplificado) {
+            incentivoOverride = ZERO;
+        }
 
-        if (!divergente) {
+        if (!divergente && incentivoOverride == null) {
             BigDecimal impostoI = modelo.getImpostoDevidoFinal();
             BigDecimal impostoII = modelo.getImpostoDevidoII() != null
                     ? modelo.getImpostoDevidoII()
@@ -224,6 +242,10 @@ public class IrpfResultadoPorDestinoCalculator {
                     impostoI,
                     impostoII,
                     modelo.getAliquotaEfetiva());
+        }
+        if (!divergente) {
+            BigDecimal imposto = nvl(modelo.getImpostoDevidoAposReducao());
+            return comIncentivo(imposto, incentivoOverride, credito, modelo.getAliquotaEfetiva());
         }
 
         BigDecimal imposto = ZERO.setScale(2, RM_IMPOSTO);
@@ -236,15 +258,35 @@ public class IrpfResultadoPorDestinoCalculator {
             aliquota = nvl(progressivo.getAliquotaEfetiva()).setScale(2, RM_IMPOSTO);
         }
 
-        BigDecimal incentivo = req != null
-                ? nvl(simuladorMotorService.calcularDoacoesEfetivas(imposto, req).totalEfetivo())
-                : ZERO;
-        BigDecimal impostoI = imposto.subtract(incentivo).max(ZERO).setScale(2, RM_IMPOSTO);
+        BigDecimal incentivo = incentivoOverride != null
+                ? incentivoOverride
+                : req != null
+                        ? nvl(simuladorMotorService.calcularDoacoesEfetivas(imposto, req).totalEfetivo())
+                        : ZERO;
+        return comIncentivo(imposto, incentivo, credito, aliquota);
+    }
+
+    private static ImpostoSobreBase comIncentivo(
+            BigDecimal imposto, BigDecimal incentivo, BigDecimal credito, BigDecimal aliquota) {
+        BigDecimal incentivoEscala = nvl(incentivo).setScale(2, RM);
+        BigDecimal impostoI = nvl(imposto).subtract(incentivoEscala).max(ZERO).setScale(2, RM_IMPOSTO);
         BigDecimal impostoII = credito.compareTo(ZERO) > 0
                 ? impostoI.subtract(credito).max(ZERO).setScale(2, RM_IMPOSTO)
                 : impostoI;
+        return new ImpostoSobreBase(imposto, incentivoEscala, impostoI, impostoII, aliquota);
+    }
 
-        return new ImpostoSobreBase(imposto, incentivo, impostoI, impostoII, aliquota);
+    /**
+     * Override digitado de Dedução de incentivo; declaração entregue no Simplificado não admite
+     * incentivo, mesmo quando o cálculo é forçado nas deduções legais.
+     */
+    public static BigDecimal incentivoOverride(
+            IrpfDeclaracaoData comOverrides, DestinoAjusteIrpf destino, boolean entregueSimplificado) {
+        BigDecimal ov = AjusteManualIrpfResolver.override(comOverrides, destino, CampoAjusteIrpf.DEDUCAO_INCENTIVO);
+        if (ov == null && entregueSimplificado) {
+            return ZERO;
+        }
+        return ov;
     }
 
     public static ExcelResumoGeralHelper.ResultadoBloco2Simulacao resultadoDeTotais(

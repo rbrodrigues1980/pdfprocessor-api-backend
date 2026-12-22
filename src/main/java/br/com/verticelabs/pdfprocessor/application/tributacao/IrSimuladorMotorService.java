@@ -219,8 +219,14 @@ public class IrSimuladorMotorService {
                 .subtract(calcSemEspeciais.getReducaoAnual())
                 .max(BigDecimal.ZERO);
 
-        // Passo 2: aplicar travas 6%/1% sobre doações
-        DoacoesEfetivasDTO doacoesEfetivas = doacoesCalculator.calcularEfetivas(impostoAposReducao, doacoesBrutas);
+        // Passo 2: aplicar travas 6%/1% sobre doações (desconto simplificado não admite dedução de incentivo)
+        DoacoesEfetivasDTO doacoesEfetivas = "SIMPLIFICADO".equals(tipo)
+                ? DoacoesEfetivasDTO.builder()
+                        .deducaoIncentivoEfetiva(BigDecimal.ZERO.setScale(2, RM))
+                        .dedPrononEfetiva(BigDecimal.ZERO.setScale(2, RM))
+                        .dedPronasEfetiva(BigDecimal.ZERO.setScale(2, RM))
+                        .build()
+                : doacoesCalculator.calcularEfetivas(impostoAposReducao, doacoesBrutas);
         BigDecimal deducoesEspeciais = doacoesEfetivas.totalEfetivo();
 
         BigDecimal impostoDevidoFinal = impostoAposReducao
