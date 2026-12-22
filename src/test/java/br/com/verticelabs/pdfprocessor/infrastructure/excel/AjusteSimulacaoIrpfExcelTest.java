@@ -111,6 +111,56 @@ class AjusteSimulacaoIrpfExcelTest {
         assertTrue(temValor(comValor, "95449.84"), comValor);
     }
 
+    @Test
+    void blocoSimplificadoNaoDeduzIncentivoIvone2017() throws Exception {
+        IrpfDeclaracaoData data = IrpfDeclaracaoData.builder()
+                .anoCalendario("2017")
+                .exercicio("2018")
+                .tipoTributacao("SIMPLIFICADO")
+                .rendimentosTributaveisTitularPJ(new BigDecimal("156787.87"))
+                .rendimentosTributaveisTotal(new BigDecimal("156787.87"))
+                .descontoSimplificado(new BigDecimal("16754.34"))
+                .deducaoIncentivo(new BigDecimal("600.00"))
+                .impostoSobreRRA(new BigDecimal("8296.31"))
+                .impostoRetidoFonteTitular(new BigDecimal("18620.10"))
+                .impostoRetidoRRA(new BigDecimal("6748.03"))
+                .build();
+
+        IrSimuladorMotorService motor = ExcelResumoGeralTestSupport.novoMotor();
+        ExcelIrpfSimulacaoMapper mapper = ExcelResumoGeralTestSupport.novoMapper();
+        ConsolidationExcelServiceImpl service = novoService(motor, mapper,
+                ExcelResumoGeralTestSupport.novasDeducoes(motor),
+                ExcelResumoGeralTestSupport.novoResumoHelper(motor, mapper));
+
+        IrParametrosAnuais params = IrParametrosAnuais.builder()
+                .deducaoDependente(new BigDecimal("2275.08"))
+                .limiteInstrucao(new BigDecimal("3561.50"))
+                .limiteDescontoSimplificado(new BigDecimal("16754.34"))
+                .build();
+        Map<String, List<IrTabelaTributacao>> tabelas = Map.of("2017", List.of(
+                IrTabelaTributacao.builder().anoCalendario(2017).tipoIncidencia("ANUAL").faixa(1)
+                        .limiteInferior(BigDecimal.ZERO).limiteSuperior(new BigDecimal("55976.16"))
+                        .aliquota(BigDecimal.ZERO).deducao(BigDecimal.ZERO).build(),
+                IrTabelaTributacao.builder().anoCalendario(2017).tipoIncidencia("ANUAL").faixa(2)
+                        .limiteInferior(new BigDecimal("55976.17")).limiteSuperior(null)
+                        .aliquota(new BigDecimal("0.275")).deducao(new BigDecimal("10432.32")).build()));
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            Sheet sheet = workbook.createSheet("entregue");
+            Person person = Person.builder().nome("IVONE").cpf("49192957668").build();
+            invocar(service, "addBlocoConformeDeclaracaoSimplificada",
+                    sheet, person, "2017", data, null, tabelas, Map.of("2017", params), 0,
+                    style(workbook), style(workbook), style(workbook), style(workbook),
+                    style(workbook), style(workbook), style(workbook), style(workbook));
+            String linhas = String.join("\n", textos(sheet));
+            assertTrue(temValor(linhas, "28076.90"), linhas);
+            assertTrue(temValor(linhas, "36373.21"), linhas);
+            assertTrue(temValor(linhas, "11005.08"), linhas);
+            assertFalse(temValor(linhas, "35773.21"), linhas);
+            assertFalse(temValor(linhas, "10405.08"), linhas);
+        }
+    }
+
     private static boolean temValor(String linhas, String valor) {
         BigDecimal alvo = new BigDecimal(valor);
         for (String linha : linhas.split("\n")) {

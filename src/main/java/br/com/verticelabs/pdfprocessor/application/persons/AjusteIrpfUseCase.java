@@ -286,7 +286,8 @@ public class AjusteIrpfUseCase {
                     .subtract(nvl(aplicada.getDescontoSimplificado())).max(BigDecimal.ZERO).setScale(2, RM);
         }
         ImpostoSobreBase impostoSobreBase = resultadoPorDestinoCalculator.reconciliarImpostoSobreBase(
-                base, modelo, req, faixas, params);
+                base, modelo, req, faixas, params,
+                IrpfResultadoPorDestinoCalculator.incentivoOverride(comOverrides, destino, entregueSimplificado));
         BigDecimal credito = nvl(modelo.getCreditoInssDomestico());
         BigDecimal rra = nvl(aplicada.getImpostoSobreRRA());
         BigDecimal lei = nvl(aplicada.getImpostoSobreLei14754());
