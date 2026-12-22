@@ -228,7 +228,8 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                                         // Congelar linha de cabeçalho
                                         consolidatedSheet.createFreezePane(0, 2);
 
-                                        if (IrJudicialExcelHelper.deveGerarAba(consolidatedResponse.getRubricas())) {
+                                        if (IrJudicialExcelHelper.deveGerarAba(consolidatedResponse.getRubricas())
+                                                || IrJudicialExcelHelper.temRendimentosInforme(informesPorAno)) {
                                             log.info("Criando aba {}", IrJudicialExcelHelper.NOME_ABA);
                                             Sheet irJudicialSheet = workbook.createSheet(IrJudicialExcelHelper.NOME_ABA);
                                             IrJudicialExcelHelper.preencher(
@@ -238,6 +239,11 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                                                     headerStyle,
                                                     numberStyle,
                                                     defaultStyle);
+                                            IrJudicialExcelHelper.preencherQuadroRendimentos(
+                                                    irJudicialSheet,
+                                                    irJudicialSheet.getLastRowNum() + 2,
+                                                    irpfDeclaracoes,
+                                                    informesPorAno);
                                         }
 
                                         workbook.write(out);
@@ -1219,6 +1225,13 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                 });
     }
 
+    private static BigDecimal somarSeAlgum(BigDecimal a, BigDecimal b) {
+        if (a == null) {
+            return b;
+        }
+        return b == null ? a : a.add(b);
+    }
+
     private static InformeRendimentosData mergeInformesRendimentos(
             InformeRendimentosData a, InformeRendimentosData b) {
         List<InformacaoComplementarJudiciaria> merged = new ArrayList<>();
@@ -1236,6 +1249,7 @@ public class ConsolidationExcelServiceImpl implements ExcelExportService {
                 .cpfBeneficiario(a.getCpfBeneficiario() != null ? a.getCpfBeneficiario() : b.getCpfBeneficiario())
                 .nomeBeneficiario(a.getNomeBeneficiario() != null ? a.getNomeBeneficiario() : b.getNomeBeneficiario())
                 .naturezaRendimento(a.getNaturezaRendimento() != null ? a.getNaturezaRendimento() : b.getNaturezaRendimento())
+                .rendimentosTributaveis(somarSeAlgum(a.getRendimentosTributaveis(), b.getRendimentosTributaveis()))
                 .informacoesComplementaresRaw(a.getInformacoesComplementaresRaw())
                 .informacoesComplementares(merged)
                 .build();

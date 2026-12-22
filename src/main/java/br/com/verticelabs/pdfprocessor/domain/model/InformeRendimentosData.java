@@ -37,6 +37,9 @@ public class InformeRendimentosData {
     /** Natureza do rendimento, se presente. */
     private String naturezaRendimento;
 
+    /** Quadro 3, linha 1: total dos rendimentos tributáveis (CAIXA ou FUNCEF). */
+    private BigDecimal rendimentosTributaveis;
+
     /** Texto bruto da seção 7 (auditoria). */
     private String informacoesComplementaresRaw;
 

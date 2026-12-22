@@ -1,20 +1,30 @@
 package br.com.verticelabs.pdfprocessor.infrastructure.excel;
 
+import br.com.verticelabs.pdfprocessor.domain.model.InformeRendimentosData;
+import br.com.verticelabs.pdfprocessor.domain.model.IrpfDeclaracaoData;
 import br.com.verticelabs.pdfprocessor.interfaces.consolidation.dto.ConsolidationRow;
 import br.com.verticelabs.pdfprocessor.infrastructure.pdf.RubricaValidator;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.usermodel.Workbook;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 /**
  * Aba Excel "IR Judicial": 4326/4327/4426 com a descrição do contracheque.
@@ -246,6 +256,174 @@ public final class IrJudicialExcelHelper {
             sheet.setColumnWidth(i, 3500);
         }
         sheet.createFreezePane(2, 1);
+    }
+
+    // =============================================
+    // QUADRO DECLARAÇÃO x INFORME (CAIXA / FUNCEF)
+    // =============================================
+
+    static final String CNPJ_CAIXA_DIGITOS = "00360305000104";
+    static final String CNPJ_FUNCEF_DIGITOS = "00436923000190";
+    private static final String FORMATO_CONTABIL =
+            "_-\"R$\"* #,##0.00_-;-\"R$\"* #,##0.00_-;_-\"R$\"* \"-\"??_-;_-@_-";
+
+    /** Linha do quadro; valores nulos quando o documento do ano não existe. */
+    public record LinhaQuadroRendimentos(
+            String anoCalendario, String rotulo, BigDecimal declaracao, BigDecimal informe, BigDecimal valorAMenor) {
+    }
+
+    /** Soma os rendimentos PJ do titular pagos pela CAIXA ou pela FUNCEF. */
+    public static BigDecimal rendimentosCaixaFuncef(IrpfDeclaracaoData declaracao) {
+        if (declaracao == null || declaracao.getRendimentosFontesTitular() == null) {
+            return null;
+        }
+        BigDecimal soma = null;
+        for (IrpfDeclaracaoData.FontePagadoraIrpf fonte : declaracao.getRendimentosFontesTitular()) {
+            if (fonte == null || fonte.getRendRecebidosPJ() == null || !ehFonteCaixaOuFuncef(fonte)) {
+                continue;
+            }
+            soma = soma == null ? fonte.getRendRecebidosPJ() : soma.add(fonte.getRendRecebidosPJ());
+        }
+        return soma != null ? soma.setScale(2, RM) : null;
+    }
+
+    static boolean ehFonteCaixaOuFuncef(IrpfDeclaracaoData.FontePagadoraIrpf fonte) {
+        String digitos = fonte.getCnpjCpf() != null ? fonte.getCnpjCpf().replaceAll("\\D", "") : "";
+        if (!digitos.isEmpty()) {
+            return CNPJ_CAIXA_DIGITOS.equals(digitos) || CNPJ_FUNCEF_DIGITOS.equals(digitos);
+        }
+        if (fonte.getNome() == null) {
+            return false;
+        }
+        String nome = normalizeDescricao(fonte.getNome());
+        return nome.contains("CAIXA ECON") || nome.contains("FUNCEF") || nome.contains("ECONOMIARIOS FEDERAIS");
+    }
+
+    public static boolean temRendimentosInforme(Map<String, InformeRendimentosData> informesPorAno) {
+        return informesPorAno != null && informesPorAno.values().stream()
+                .anyMatch(i -> i != null && i.getRendimentosTributaveis() != null);
+    }
+
+    public static List<LinhaQuadroRendimentos> montarQuadroRendimentos(
+            Map<String, IrpfDeclaracaoData> declaracoesPorAno,
+            Map<String, InformeRendimentosData> informesPorAno) {
+        TreeSet<String> anos = new TreeSet<>();
+        Map<String, BigDecimal> declarados = new HashMap<>();
+        Map<String, BigDecimal> informados = new HashMap<>();
+        if (declaracoesPorAno != null) {
+            declaracoesPorAno.forEach((ano, decl) -> {
+                BigDecimal v = rendimentosCaixaFuncef(decl);
+                if (ano != null && v != null) {
+                    anos.add(ano.trim());
+                    declarados.put(ano.trim(), v);
+                }
+            });
+        }
+        if (informesPorAno != null) {
+            informesPorAno.forEach((ano, informe) -> {
+                if (ano != null && informe != null && informe.getRendimentosTributaveis() != null) {
+                    anos.add(ano.trim());
+                    informados.put(ano.trim(), informe.getRendimentosTributaveis().setScale(2, RM));
+                }
+            });
+        }
+        List<LinhaQuadroRendimentos> linhas = new ArrayList<>();
+        for (String ano : anos) {
+            BigDecimal decl = declarados.get(ano);
+            BigDecimal inf = informados.get(ano);
+            BigDecimal aMenor = decl != null && inf != null
+                    ? inf.subtract(decl).max(BigDecimal.ZERO).setScale(2, RM)
+                    : null;
+            linhas.add(new LinhaQuadroRendimentos(ano, rotuloExercicio(ano), decl, inf, aMenor));
+        }
+        return linhas;
+    }
+
+    /** "2019" → "2020/2019" (exercício/ano-calendário). */
+    static String rotuloExercicio(String anoCalendario) {
+        try {
+            int ano = Integer.parseInt(anoCalendario.trim());
+            return (ano + 1) + "/" + ano;
+        } catch (NumberFormatException ex) {
+            return anoCalendario;
+        }
+    }
+
+    /**
+     * Desenha o quadro a partir de {@code startRow} (colunas A–E).
+     *
+     * @return próxima linha livre
+     */
+    public static int preencherQuadroRendimentos(
+            Sheet sheet, int startRow,
+            Map<String, IrpfDeclaracaoData> declaracoesPorAno,
+            Map<String, InformeRendimentosData> informesPorAno) {
+        List<LinhaQuadroRendimentos> linhas = montarQuadroRendimentos(declaracoesPorAno, informesPorAno);
+        Workbook wb = sheet.getWorkbook();
+
+        Font negrito = wb.createFont();
+        negrito.setBold(true);
+        CellStyle headerStyle = comBorda(wb.createCellStyle());
+        headerStyle.setFont(negrito);
+        headerStyle.setWrapText(true);
+        headerStyle.setAlignment(HorizontalAlignment.CENTER);
+        headerStyle.setVerticalAlignment(VerticalAlignment.CENTER);
+
+        CellStyle anoStyle = comBorda(wb.createCellStyle());
+        anoStyle.setFont(negrito);
+        anoStyle.setAlignment(HorizontalAlignment.CENTER);
+
+        CellStyle valorStyle = comBorda(wb.createCellStyle());
+        valorStyle.setDataFormat(wb.createDataFormat().getFormat(FORMATO_CONTABIL));
+
+        CellStyle vazioStyle = comBorda(wb.createCellStyle());
+
+        int rowIdx = startRow;
+        Row header = sheet.createRow(rowIdx++);
+        header.setHeightInPoints(45);
+        celula(header, 0, "Ano/Exercício", headerStyle);
+        celula(header, 1, "Rendimentos Tributáveis Conforme Declaração Ajuste Anual", headerStyle);
+        celula(header, 2, "Rendimentos Tributáveis Conforme Informe de Rendimentos FUNCEF ou CAIXA", headerStyle);
+        celula(header, 3, "Valor a Menor Lançado nas Declarações de IR", headerStyle);
+        celula(header, 4, "Cenários", headerStyle);
+
+        for (LinhaQuadroRendimentos linha : linhas) {
+            Row row = sheet.createRow(rowIdx++);
+            celula(row, 0, linha.rotulo(), anoStyle);
+            valor(row, 1, linha.declaracao(), valorStyle, vazioStyle);
+            valor(row, 2, linha.informe(), valorStyle, vazioStyle);
+            valor(row, 3, linha.valorAMenor(), valorStyle, vazioStyle);
+            row.createCell(4).setCellStyle(vazioStyle);
+        }
+
+        sheet.setColumnWidth(2, Math.max(sheet.getColumnWidth(2), 9000));
+        sheet.setColumnWidth(3, Math.max(sheet.getColumnWidth(3), 6000));
+        sheet.setColumnWidth(4, Math.max(sheet.getColumnWidth(4), 9000));
+        return rowIdx;
+    }
+
+    private static CellStyle comBorda(CellStyle style) {
+        style.setBorderTop(BorderStyle.THIN);
+        style.setBorderBottom(BorderStyle.THIN);
+        style.setBorderLeft(BorderStyle.THIN);
+        style.setBorderRight(BorderStyle.THIN);
+        return style;
+    }
+
+    private static void celula(Row row, int col, String texto, CellStyle style) {
+        Cell cell = row.createCell(col);
+        cell.setCellValue(texto);
+        cell.setCellStyle(style);
+    }
+
+    private static void valor(Row row, int col, BigDecimal v, CellStyle valorStyle, CellStyle vazioStyle) {
+        Cell cell = row.createCell(col);
+        if (v != null) {
+            cell.setCellValue(v.doubleValue());
+            cell.setCellStyle(valorStyle);
+        } else {
+            cell.setCellStyle(vazioStyle);
+        }
     }
 
     static Linha linhaPorCodigo(String codigo) {
